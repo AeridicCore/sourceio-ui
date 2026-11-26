@@ -1,0 +1,23 @@
+"""SourceIO Character Builder.
+
+Scans a rigged character scene into editable lists (meshes, materials,
+flexes) and builds a SourceIO "model definition" node tree from them, so a
+character can be compiled for Source Filmmaker without wiring nodes by hand.
+Requires SourceIO (REDxEYE) to be installed and enabled.
+"""
+
+import bpy
+
+classes = ()
+
+
+def register():
+    """Register all add-on classes."""
+    for cls in classes:
+        bpy.utils.register_class(cls)
+
+
+def unregister():
+    """Unregister all add-on classes in reverse order."""
+    for cls in reversed(classes):
+        bpy.utils.unregister_class(cls)

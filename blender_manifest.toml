@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "sourceio_character_builder"
+version = "0.1.0"
+name = "SourceIO Character Builder"
+tagline = "Scan a rigged character and build its SourceIO SFM export nodes"
+maintainer = "aeridiccore"
+type = "add-on"
+
+tags = ["Import-Export", "Rigging"]
+
+blender_version_min = "5.2.0"
+
+license = ["SPDX:MIT"]
