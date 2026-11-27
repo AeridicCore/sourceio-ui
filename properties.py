@@ -10,18 +10,21 @@ SHADER_NODE = {
     'VERTEXLIT': 'SourceIOVertexLitGenericVMTNode',
     'TEETH': 'SourceIOTeethVMTNode',
     'EYEREFRACT': 'SourceIOEyeRefractVMTNode',
+    'EYES': 'SourceIOEyesVMTNode',
     'UNLIT': 'SourceIOUnlitGenericVMTNode',
 }
 
 _ROLES = (
     ('MODEL', '$model', 'Always-on part of the model'),
     ('BODYGROUP', 'Bodygroup', 'Switchable part: to blank or to other meshes'),
+    ('EYE', 'Eye', 'An eyeball: its own $model with an eyeball (set up in the Eyes panel)'),
     ('SKIP', 'Skip', 'Not exported'),
 )
 _SHADERS = (
     ('VERTEXLIT', 'VertexLitGeneric', 'Standard lit model shader'),
     ('TEETH', 'Teeth', 'Teeth shader'),
-    ('EYEREFRACT', 'EyeRefract', 'Eye shader (eyes are not exported yet)'),
+    ('EYES', 'Eyes', 'dx8 eye shader most SFM models use (set up in the Eyes panel)'),
+    ('EYEREFRACT', 'EyeRefract', 'Refracting eye shader'),
     ('UNLIT', 'UnlitGeneric', 'Unlit, full-bright shader'),
 )
 _COMPILERS = (
@@ -80,6 +83,15 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
         name='Switches to', items=_switch_choices, get=_get_switch, set=_set_switch,
         description='Blank: its own bodygroup that can be switched off. '
                     'A mesh: an alternative in that mesh\'s bodygroup')
+    eye_bone: StringProperty(name='Bone', description='Bone the eyeball turns with, usually the head')
+    eye_diameter: FloatProperty(name='Diameter', min=0.0, precision=4, subtype='DISTANCE',
+                                description='Eyeball diameter in Blender units')
+    iris_size: FloatProperty(
+        name='Iris size', min=0.0, precision=4, subtype='DISTANCE',
+        description='Width the iris texture covers on the eye, in Blender units')
+    iris_angle: FloatProperty(
+        name='Iris angle', soft_min=-10.0, soft_max=10.0,
+        description='Degrees the iris is turned outward from straight ahead (Valve uses 2-4)')
 
 
 class SCB_MaterialRow(bpy.types.PropertyGroup):
@@ -100,6 +112,10 @@ class SCB_MaterialRow(bpy.types.PropertyGroup):
         name='Check texture',
         description='The material mixes several images or adjusts colours; '
                     'only the first image is exported')
+    iris_image: PointerProperty(
+        name='Iris texture', type=bpy.types.Image,
+        description='Front view of the iris (Eyes shader); bake it from the material if '
+                    'the eye has no texture')
 
 
 def _is_armature(_self, obj):
@@ -128,6 +144,10 @@ class SCB_Settings(bpy.types.PropertyGroup):
     bst_engine_root: StringProperty(
         name='Engine bin folder', subtype='DIR_PATH',
         description='Blender Source Tools: folder containing studiomdl.exe')
+    eyes_attachment: BoolProperty(
+        name='Eyes attachment', default=True,
+        description='Add the "eyes" attachment and $eyeposition between the two eyes '
+                    '(SFM\'s viewTarget aims from it)')
     tree: PointerProperty(name='Node tree', type=bpy.types.NodeTree)
     meshes: CollectionProperty(type=SCB_MeshRow)
     mesh_index: IntProperty()

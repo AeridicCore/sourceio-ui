@@ -27,6 +27,8 @@ class BuildTest(unittest.TestCase):
         self.scene = bpy.context.scene
         scan_scene(self.scene)
         settings = self.settings = self.scene.sio_character
+        # Eyes have their own tests (EyeBuildTest); this fixture's eye has no iris.
+        next(r for r in settings.meshes if r.obj == self.s['eye']).role = 'SKIP'
         settings.model_path = 'models/test/char.mdl'
         settings.material_dir = 'models/test'
         self.tmp = tempfile.TemporaryDirectory()

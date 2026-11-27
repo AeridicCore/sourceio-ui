@@ -29,7 +29,7 @@ class ScanTest(unittest.TestCase):
                           s['shirt'].name})
         self.assertEqual(self.row(s['body']).role, 'MODEL')
         self.assertEqual(self.row(s['head']).role, 'MODEL')
-        self.assertEqual(self.row(s['eye']).role, 'SKIP')
+        self.assertEqual(self.row(s['eye']).role, 'EYE')
         self.assertEqual(self.row(s['shirt']).role, 'BODYGROUP')
         self.assertIsNone(self.row(s['shirt']).switch_to)
         self.assertEqual(self.row(s['head']).entry_name, 'head_x')
@@ -38,13 +38,20 @@ class ScanTest(unittest.TestCase):
     def test_eyelashes_not_eye(self):
         self.assertEqual(self.row(self.s['head']).role, 'MODEL')
         self.assertEqual(self.material_row('eyelashes').shader, 'VERTEXLIT')
-        self.assertEqual(self.material_row('eyeball_l').shader, 'EYEREFRACT')
+        self.assertEqual(self.material_row('eyeball_l').shader, 'EYES')
         for name in ('Eye_Lashes', 'eye lash', 'Eye.Brow', 'eye_shadow', 'EyeLid'):
             mesh = fixtures.add_mesh(name + ' mesh', self.s['rig'],
                                      [fixtures.color_material(name, (0, 0, 0, 1))])
             scan_scene(self.scene)
             self.assertEqual(self.row(mesh).role, 'BODYGROUP', name)
             self.assertEqual(self.material_row(name).shader, 'VERTEXLIT', name)
+
+    def test_mesh_mixing_eye_and_other_materials_skipped(self):
+        # e.g. a merged VRChat eyes mesh: export the separate eye meshes instead
+        merged = fixtures.add_mesh('eyes_merged', self.s['rig'],
+                                   [self.s['materials']['head'], self.s['materials']['eyeball_l']])
+        scan_scene(self.scene)
+        self.assertEqual(self.row(merged).role, 'SKIP')
 
     def test_rescan_preserves_edits(self):
         shirt = self.row(self.s['shirt'])
@@ -164,6 +171,48 @@ class ScanTest(unittest.TestCase):
         body.role = 'MODEL'
         with self.assertRaises(TypeError):  # $model rows are not offered
             shirt.switch_target = 'renamed_body'
+
+
+class EyeScanTest(unittest.TestCase):
+    def setUp(self):
+        self.s = fixtures.make_eye_scene()
+        self.scene = bpy.context.scene
+        scan_scene(self.scene)
+        self.settings = self.scene.sio_character
+
+    def row(self, obj):
+        return next(r for r in self.settings.meshes if r.obj == obj)
+
+    def material_row(self, name):
+        return next(r for r in self.settings.materials if r.mat.name == name)
+
+    def test_eye_rows_filled(self):
+        row = self.row(self.s['eye_l'])
+        self.assertEqual(row.role, 'EYE')
+        self.assertEqual(row.eye_bone, 'DEF-head')
+        self.assertAlmostEqual(row.eye_diameter, 2 * fixtures.EYE_RADIUS, places=5)
+        self.assertAlmostEqual(row.iris_size, row.eye_diameter, places=6)
+        self.assertEqual(row.iris_angle, 0.0)
+        self.assertTrue(self.settings.eyes_attachment)
+
+    def test_eye_material_defaults(self):
+        row = self.material_row('eyeball_l')
+        self.assertEqual(row.shader, 'EYES')
+        self.assertEqual(row.iris_image.name, 'pupil_l.png')
+        self.assertIsNone(row.base_image)
+        self.assertEqual(tuple(row.base_color), (1.0, 1.0, 1.0, 1.0))
+
+    def test_rescan_keeps_eye_edits(self):
+        row = self.row(self.s['eye_l'])
+        row.eye_bone, row.eye_diameter, row.iris_size, row.iris_angle = 'root', 0.03, 0.05, 4.0
+        other = bpy.data.images.new('other_iris', 4, 4)
+        self.material_row('eyeball_l').iris_image = other
+        scan_scene(self.scene)
+        row = self.row(self.s['eye_l'])
+        self.assertEqual((row.eye_bone, row.iris_angle), ('root', 4.0))
+        self.assertAlmostEqual(row.eye_diameter, 0.03, places=6)
+        self.assertAlmostEqual(row.iris_size, 0.05, places=6)
+        self.assertEqual(self.material_row('eyeball_l').iris_image, other)
 
 
 if __name__ == '__main__':
