@@ -8,16 +8,21 @@ Requires SourceIO (REDxEYE) to be installed and enabled.
 
 import bpy
 
-classes = ()
+from . import properties, scan
+
+classes = (*properties.classes, *scan.classes)
 
 
 def register():
-    """Register all add-on classes."""
+    """Register all add-on classes and the ``Scene.sio_character`` settings."""
     for cls in classes:
         bpy.utils.register_class(cls)
+    bpy.types.Scene.sio_character = bpy.props.PointerProperty(
+        type=properties.SCB_Settings)
 
 
 def unregister():
     """Unregister all add-on classes in reverse order."""
+    del bpy.types.Scene.sio_character
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

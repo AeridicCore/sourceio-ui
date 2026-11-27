@@ -1,0 +1,197 @@
+"""Scene → editable rows: which meshes, which materials, which textures."""
+
+import re
+from collections import Counter
+
+import bpy
+
+from .flex_plan import MeshShapes
+from .model_plan import default_entry_name
+
+_EYE = re.compile(r'(?i)(^|[_.\s])eye(ball)?s?([_.\s]|$)|^eyeball')
+# Nodes that change colours, so "first image" is only an approximation.
+_ADJUSTING = {'MIX', 'MIX_RGB', 'VALTORGB', 'MATH', 'HUE_SAT',
+              'BRIGHTCONTRAST', 'CURVE_RGB'}
+
+
+def _armature_of(obj):
+    for modifier in obj.modifiers:
+        if modifier.type == 'ARMATURE' and modifier.object is not None:
+            return modifier.object
+    if obj.parent is not None and obj.parent.type == 'ARMATURE':
+        return obj.parent
+    return None
+
+
+def detect_rig(scene):
+    """The armature most meshes of ``scene`` deform with, or ``None``."""
+    counts = Counter(_armature_of(obj) for obj in scene.objects
+                     if obj.type == 'MESH')
+    counts.pop(None, None)
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def _is_eye(material):
+    return material is not None and bool(_EYE.search(material.name))
+
+
+def _default_shader(material):
+    if 'teeth' in material.name.lower():
+        return 'TEETH'
+    return 'EYEREFRACT' if _is_eye(material) else 'VERTEXLIT'
+
+
+def _upstream(socket, groups=()):
+    """Nodes feeding ``socket`` depth-first, looking inside node groups.
+
+    Image Texture inputs are not followed: they carry coordinates, not colour.
+    """
+    for link in socket.links:
+        if link.is_muted:
+            continue
+        node = link.from_node
+        if node.type == 'REROUTE':
+            yield from _upstream(node.inputs[0], groups)
+        elif node.type == 'GROUP' and node.node_tree is not None:
+            yield node
+            output = next((n for n in node.node_tree.nodes
+                           if n.type == 'GROUP_OUTPUT' and n.is_active_output), None)
+            inner = output and next((s for s in output.inputs if s.identifier
+                                     == link.from_socket.identifier), None)
+            if inner is not None:
+                yield from _upstream(inner, groups + (node,))
+        elif node.type == 'GROUP_INPUT':
+            if groups:
+                outer = next((s for s in groups[-1].inputs if s.identifier
+                              == link.from_socket.identifier), None)
+                if outer is not None:
+                    yield from _upstream(outer, groups[:-1])
+        else:
+            yield node
+            if node.type != 'TEX_IMAGE':
+                for child in node.inputs:
+                    yield from _upstream(child, groups)
+
+
+def _principled(material):
+    tree = material.node_tree
+    if tree is None:
+        return None
+    return next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+
+
+def _images(nodes):
+    return [n.image for n in nodes if n.type == 'TEX_IMAGE' and n.image is not None]
+
+
+def trace_base(material):
+    """``(image, colour, needs_check)`` for the material's base colour."""
+    principled = _principled(material)
+    if principled is None:
+        return None, tuple(material.diffuse_color), False
+    socket = principled.inputs['Base Color']
+    nodes = list(_upstream(socket))
+    images = _images(nodes)
+    needs_check = len(images) > 1 or any(n.type in _ADJUSTING for n in nodes)
+    return (images[0] if images else None, tuple(socket.default_value),
+            bool(images) and needs_check)
+
+
+def trace_normal(material):
+    """``(image, flip_green)`` for the material's normal map."""
+    principled = _principled(material)
+    if principled is None:
+        return None, False
+    nodes = list(_upstream(principled.inputs['Normal']))
+    images = _images(nodes)
+    if not images:
+        return None, False
+    types = {n.type for n in nodes}
+    directx = ({'SEPARATE_COLOR', 'COMBINE_COLOR'} <= types
+               or 'directx' in images[0].name.lower())
+    return images[0], not directx
+
+
+def _default_roles(objects):
+    """MODEL for the body with most shape keys and any head; SKIP for eyes."""
+    def keys(obj):
+        return len(obj.data.shape_keys.key_blocks) if obj.data.shape_keys else 0
+
+    bodies = [obj for obj in objects if 'body' in obj.name.lower()]
+    body = max(bodies, key=keys) if bodies else None
+    roles = {}
+    for obj in objects:
+        if any(_is_eye(slot.material) for slot in obj.material_slots):
+            roles[obj] = 'SKIP'
+        elif obj is body or 'head' in obj.name.lower():
+            roles[obj] = 'MODEL'
+        else:
+            roles[obj] = 'BODYGROUP'
+    return roles
+
+
+def scan_scene(scene):
+    """Refresh ``scene.sio_character`` rows from the scene, keeping user edits."""
+    settings = scene.sio_character
+    if settings.rig is None:
+        settings.rig = detect_rig(scene)
+    rig = settings.rig
+    objects = [obj for obj in scene.objects
+               if obj.type == 'MESH' and rig is not None and _armature_of(obj) == rig]
+
+    for index in reversed(range(len(settings.meshes))):
+        if settings.meshes[index].obj not in objects:
+            settings.meshes.remove(index)
+    known = {row.obj for row in settings.meshes}
+    roles = _default_roles(objects)
+    for obj in objects:
+        if obj not in known:
+            row = settings.meshes.add()
+            row.obj, row.role = obj, roles[obj]
+            row.entry_name = default_entry_name(obj.name)
+
+    materials = list(dict.fromkeys(slot.material for obj in objects
+                                   for slot in obj.material_slots if slot.material))
+    for index in reversed(range(len(settings.materials))):
+        if settings.materials[index].mat not in materials:
+            settings.materials.remove(index)
+    known = {row.mat for row in settings.materials}
+    for material in materials:
+        if material in known:
+            continue
+        row = settings.materials.add()
+        row.mat = material
+        row.shader = _default_shader(material)
+        row.base_image, row.base_color, row.needs_check = trace_base(material)
+        row.normal_image, row.flip_green = trace_normal(material)
+
+
+def mesh_shapes(rows):
+    """Shape keys of every non-skipped row, as :class:`MeshShapes`."""
+    result = []
+    for row in rows:
+        keys = row.obj.data.shape_keys if row.obj and row.role != 'SKIP' else None
+        if keys is not None and len(keys.key_blocks) > 1:
+            result.append(MeshShapes(row.obj.name, tuple(
+                (key.name, key.mute) for key in keys.key_blocks[1:])))
+    return result
+
+
+class SCB_OT_Scan(bpy.types.Operator):
+    """Find the character's meshes and materials (keeps your edits)"""
+    bl_idname = 'sio_character.scan'
+    bl_label = 'Scan scene'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        scan_scene(context.scene)
+        settings = context.scene.sio_character
+        if settings.rig is None:
+            self.report({'WARNING'}, 'No armature-deformed meshes found')
+        else:
+            self.report({'INFO'}, f'{len(settings.meshes)} meshes, '
+                                  f'{len(settings.materials)} materials')
+        return {'FINISHED'}
+
+
+classes = (SCB_OT_Scan,)

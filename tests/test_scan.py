@@ -1,0 +1,127 @@
+"""Scene scan into editable mesh/material rows."""
+
+import unittest
+
+import bpy
+
+from sourceio_character_builder.scan import (
+    mesh_shapes, scan_scene, trace_base, trace_normal)
+from sourceio_character_builder.tests import fixtures
+
+
+class ScanTest(unittest.TestCase):
+    def setUp(self):
+        self.s = fixtures.make_scene()
+        self.scene = bpy.context.scene
+        scan_scene(self.scene)
+        self.settings = self.scene.sio_character
+
+    def row(self, obj):
+        return next(r for r in self.settings.meshes if r.obj == obj)
+
+    def material_row(self, name):
+        return next(r for r in self.settings.materials if r.mat.name == name)
+
+    def test_candidates_and_roles(self):
+        s = self.s
+        self.assertEqual({r.obj.name for r in self.settings.meshes},
+                         {s['body'].name, s['head'].name, s['eye'].name,
+                          s['shirt'].name})
+        self.assertEqual(self.row(s['body']).role, 'MODEL')
+        self.assertEqual(self.row(s['head']).role, 'MODEL')
+        self.assertEqual(self.row(s['eye']).role, 'SKIP')
+        self.assertEqual(self.row(s['shirt']).role, 'BODYGROUP')
+        self.assertEqual(self.row(s['shirt']).switch_to, '')
+        self.assertEqual(self.row(s['head']).entry_name, 'head_x')
+        self.assertEqual(self.settings.rig, s['rig'])
+
+    def test_eyelashes_not_eye(self):
+        self.assertEqual(self.row(self.s['head']).role, 'MODEL')
+        self.assertEqual(self.material_row('eyelashes').shader, 'VERTEXLIT')
+        self.assertEqual(self.material_row('eyeball_l').shader, 'EYEREFRACT')
+
+    def test_rescan_preserves_edits(self):
+        shirt = self.row(self.s['shirt'])
+        shirt.entry_name = 'top'
+        shirt.role = 'SKIP'
+        self.material_row('head').shader = 'UNLIT'
+        bpy.data.objects.remove(self.s['eye'])
+        scan_scene(self.scene)
+        shirt = self.row(self.s['shirt'])
+        self.assertEqual((shirt.entry_name, shirt.role), ('top', 'SKIP'))
+        self.assertEqual(self.material_row('head').shader, 'UNLIT')
+        self.assertEqual(len(self.settings.meshes), 3)
+        self.assertFalse([r for r in self.settings.meshes if r.obj is None])
+
+    def test_material_rows(self):
+        names = {r.mat.name for r in self.settings.materials}
+        self.assertEqual(names, set(self.s['materials']))
+        body = self.material_row('body_female')
+        self.assertEqual(body.base_image.name, 'body_female_BaseColor.png')
+        self.assertEqual(body.normal_image.name, 'body_female_Normal.png')
+        self.assertTrue(body.flip_green)
+        shirt = self.material_row('shirt_loona')
+        self.assertIsNone(shirt.base_image)
+        self.assertAlmostEqual(shirt.base_color[2], 0.6, places=5)
+
+    def test_trace_base_image_and_solid(self):
+        mats = self.s['materials']
+        image, _, check = trace_base(mats['head'])
+        self.assertEqual((image.name, check), ('head_BaseColor.png', False))
+        image, color, check = trace_base(mats['shirt_loona'])
+        self.assertIsNone(image)
+        self.assertEqual(tuple(round(c, 5) for c in color), (0.2, 0.4, 0.6, 1.0))
+        self.assertFalse(check)
+
+    def test_trace_base_mix_needs_check(self):
+        material = fixtures.image_material('mixed')
+        tree = material.node_tree
+        mix = tree.nodes.new('ShaderNodeMix')
+        mix.data_type = 'RGBA'
+        tex_b = tree.nodes.new('ShaderNodeTexImage')
+        tex_b.image = bpy.data.images.new('second', 4, 4)
+        base = fixtures.principled(material).inputs['Base Color']
+        first = base.links[0].from_socket
+        tree.links.new(first, mix.inputs['A'])
+        tree.links.new(tex_b.outputs['Color'], mix.inputs['B'])
+        tree.links.new(mix.outputs['Result'], base)
+        image, _, check = trace_base(material)
+        self.assertIsNotNone(image)
+        self.assertTrue(check)
+
+    def test_trace_base_through_group(self):
+        material = bpy.data.materials.new('grouped')
+        group = bpy.data.node_groups.new('layers', 'ShaderNodeTree')
+        group.interface.new_socket('Color', in_out='OUTPUT', socket_type='NodeSocketColor')
+        out = group.nodes.new('NodeGroupOutput')
+        tex = group.nodes.new('ShaderNodeTexImage')
+        tex.image = bpy.data.images.new('inner_color', 4, 4)
+        group.links.new(tex.outputs['Color'], out.inputs['Color'])
+        node = material.node_tree.nodes.new('ShaderNodeGroup')
+        node.node_tree = group
+        material.node_tree.links.new(node.outputs['Color'],
+                                     fixtures.principled(material).inputs['Base Color'])
+        self.assertEqual(trace_base(material)[0].name, 'inner_color')
+
+    def test_trace_normal_flip(self):
+        gl = fixtures.image_material('gl')
+        fixtures.add_normal(gl, 'gl_Normal.png')
+        self.assertTrue(trace_normal(gl)[1])
+        dx = fixtures.image_material('dx')
+        fixtures.add_normal(dx, 'dx_Normal.png', directx_nodes=True)
+        self.assertEqual(trace_normal(dx)[0].name, 'dx_Normal.png')
+        self.assertFalse(trace_normal(dx)[1])
+        named = fixtures.image_material('named')
+        fixtures.add_normal(named, 'x_Normal_DirectX.png')
+        self.assertFalse(trace_normal(named)[1])
+        self.assertEqual(trace_normal(self.s['materials']['head']), (None, False))
+
+    def test_mesh_shapes_muted(self):
+        shapes = {m.object_name: m.shapes for m in mesh_shapes(self.settings.meshes)}
+        self.assertEqual(shapes[self.s['body'].name],
+                         (('BodyCurvy', False), ('Belly', True)))
+        self.assertNotIn(self.s['eye'].name, shapes)
+
+
+if __name__ == '__main__':
+    unittest.main()
