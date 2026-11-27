@@ -75,6 +75,46 @@ class BakeIrisTest(unittest.TestCase):
         self.assertIs(first, second)
         self.assertEqual(tuple(second.size), (32, 32))
 
+    def test_failed_render_leaves_nothing_behind(self):
+        before = (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.materials),
+                  len(bpy.data.scenes), len(bpy.data.cameras))
+        with self.assertRaises(TypeError):
+            bake_iris(self.scene, self.row, resolution='bad')  # fails setting up the render
+        after = (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.materials),
+                 len(bpy.data.scenes), len(bpy.data.cameras))
+        self.assertEqual(before, after)
+
+    def test_never_overwrites_a_users_image(self):
+        own = bpy.data.images.new('eyeball_plain_iris', 8, 8)  # same name, not ours
+        image = bake_iris(self.scene, self.row, resolution=16)
+        self.assertIsNot(image, own)
+        self.assertEqual(tuple(own.size), (8, 8))
+        self.assertIs(bake_iris(self.scene, self.row, resolution=16), image)  # ours is reused
+
+    def test_large_eye_is_rendered_from_outside(self):
+        # A centimetre-scale rig: the eye is bigger than the camera distance used to be.
+        material = self.material_row.mat
+        geometry = material.node_tree.nodes.new('ShaderNodeNewGeometry')
+        material.node_tree.links.new(geometry.outputs['Backfacing'],
+                                     fixtures.principled(material).inputs['Base Color'])
+        self.s['rig'].scale = (200, 200, 200)
+        bpy.context.view_layer.update()
+        self.row.iris_size = self.row.eye_diameter * 200 * 1.05
+        image = bake_iris(self.scene, self.row, resolution=32)
+        centre = (16 * 32 + 16) * 4
+        self.assertEqual(tuple(round(c, 2) for c in image.pixels[centre:centre + 4]),
+                         (0.0, 0.0, 0.0, 1.0))  # front faces, not the inside
+
+    def test_renders_the_rest_pose(self):
+        rig = self.s['rig']
+        rig.data.pose_position = 'POSE'
+        rig.pose.bones['DEF-eye.L'].location = (0.5, 0.0, 0.0)  # eye posed well away
+        bpy.context.view_layer.update()
+        image = bake_iris(self.scene, self.row, resolution=32)
+        centre = (16 * 32 + 16) * 4
+        self.assertAlmostEqual(image.pixels[centre + 3], 1.0, places=2)
+        self.assertAlmostEqual(image.pixels[centre], linear_to_srgb(RED[0]), delta=2 / 255)
+
 
 if __name__ == '__main__':
     unittest.main()

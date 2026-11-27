@@ -60,6 +60,8 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(row.iris_image, image)
         self.assertIsNone(row.base_image)
         self.assertEqual(tuple(row.base_color), (1.0, 1.0, 1.0, 1.0))
+        row.shader = 'VERTEXLIT'  # a mistaken switch is undone by switching back
+        self.assertEqual(row.base_image, image)
 
     def test_rescan_preserves_edits(self):
         shirt = self.row(self.s['shirt'])

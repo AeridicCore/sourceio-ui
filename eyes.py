@@ -26,6 +26,8 @@ _RIGHT = re.compile(r'(?i)(^|[._\s-])(r|right)([._\s-]|$)|right')
 _FORWARD, _LEFT_AXIS, _UP = Vector((0, -1, 0)), Vector((1, 0, 0)), Vector((0, 0, 1))
 #: Head-room around the exported eye in the iris picture (keeps its rim off the edge).
 _IRIS_MARGIN = 1.05
+#: Custom property marking iris images this add-on made (the only ones it rewrites).
+IRIS_TAG = 'sio_iris'
 
 
 def _rest_world(obj):
@@ -56,20 +58,35 @@ def eye_diameter(obj, centre) -> float:
 
 
 def eye_bone(obj, rig) -> str:
-    """Bone the eyeball turns with: the parent of the main eye bone, else that bone."""
+    """Bone the eyeball turns with: the parent of the eye's bone when that is an
+    eye bone, else that bone. The eye's bone is its most weighted deform bone,
+    else its parent bone, else the rig's first root bone."""
+    if rig is None:
+        return ''
     weights = {}
     for vertex in obj.data.vertices:
         for element in vertex.groups:
             name = obj.vertex_groups[element.group].name
             weights[name] = weights.get(name, 0.0) + element.weight
     bones = [name for name in sorted(weights, key=weights.get, reverse=True)
-             if rig is not None and name in rig.data.bones]
+             if name in rig.data.bones]
+    if not bones and obj.parent_type == 'BONE' and obj.parent_bone in rig.data.bones:
+        bones = [obj.parent_bone]
     if not bones:
-        return ''
+        roots = [bone.name for bone in rig.data.bones if bone.parent is None]
+        return roots[0] if roots else ''
     bone = rig.data.bones[bones[0]]
     if 'eye' in bone.name.lower() and bone.parent is not None:
         return bone.parent.name
     return bone.name
+
+
+def holds_both_eyes(obj) -> bool:
+    """The mesh has a quarter or more of its vertices on each side of X = 0."""
+    world = _rest_world(obj)
+    sides = [(world @ co).x for co, _ in _original_vertices(obj)]
+    quarter = len(sides) / 4
+    return (sum(x < 0 for x in sides) >= quarter and sum(x > 0 for x in sides) >= quarter)
 
 
 def eye_side(obj, centre) -> str:
@@ -153,18 +170,17 @@ def iris_coverage(obj, centre, rig) -> float:
     return 2 * _IRIS_MARGIN * max(max(abs(d.dot(_LEFT_AXIS)), abs(d.dot(_UP))) for d in offsets)
 
 
-def _front_render_scene(eye, centre, size, resolution):
-    """Temporary scene holding only ``eye`` and an orthographic camera in front of it.
+def _setup_front_render(scene, camera, eye, centre, size, resolution):
+    """Fill the temporary ``scene``: only ``eye`` and an orthographic ``camera``.
 
     The camera looks along +Y at the face, so image right is +X and up is +Z:
     the same frame as :func:`front_uv` and Source's ``$iris`` projection.
     """
-    scene = bpy.data.scenes.new('sio_iris_render')
     scene.collection.objects.link(eye)
-    camera = bpy.data.objects.new('sio_iris_camera', bpy.data.cameras.new('sio_iris_camera'))
+    distance = 2 * size + 1.0  # clear of the eye at any rig scale
     camera.data.type, camera.data.ortho_scale = 'ORTHO', size
-    camera.data.clip_start, camera.data.clip_end = 0.001, 10.0
-    camera.location = centre + _FORWARD  # 1 m in front of the eye
+    camera.data.clip_start, camera.data.clip_end = 0.001, 2 * distance
+    camera.location = centre + _FORWARD * distance
     camera.rotation_euler = (pi / 2, 0.0, 0.0)
     scene.collection.objects.link(camera)
     scene.camera = camera
@@ -177,7 +193,18 @@ def _front_render_scene(eye, centre, size, resolution):
     render.image_settings.file_format, render.image_settings.color_mode = 'PNG', 'RGBA'
     scene.view_settings.view_transform, scene.view_settings.look = 'Standard', 'None'
     scene.view_settings.exposure, scene.view_settings.gamma = 0.0, 1.0
-    return scene, camera
+
+
+def _iris_image(material_row, resolution):
+    """The row's iris image when this add-on made it, else a new one; never the user's."""
+    image = material_row.iris_image
+    if image is None or not image.get(IRIS_TAG):
+        image = bpy.data.images.new(f'{material_row.mat.name}_iris', resolution, resolution,
+                                    alpha=True)
+        image[IRIS_TAG] = True
+    elif tuple(image.size) != (resolution, resolution):
+        image.scale(resolution, resolution)
+    return image
 
 
 def bake_iris(scene, row, resolution=512):
@@ -193,6 +220,7 @@ def bake_iris(scene, row, resolution=512):
     """
     obj, settings = row.obj, scene.sio_character
     material = next(slot.material for slot in obj.material_slots if slot.material)
+    material_row = next(r for r in settings.materials if r.mat == material)
     centre = eye_centre(obj)
     size = row.iris_size or row.eye_diameter
     with _rest_pose(settings.rig):
@@ -210,16 +238,13 @@ def bake_iris(scene, row, resolution=512):
         for polygon in mesh.polygons:
             polygon.material_index = 0
         eye.matrix_world = _rest_world(obj)
-        render_scene, camera = _front_render_scene(eye, centre, size, resolution)
+        render_scene = bpy.data.scenes.new('sio_iris_render')
+        camera = bpy.data.objects.new('sio_iris_camera', bpy.data.cameras.new('sio_iris_camera'))
+        _setup_front_render(render_scene, camera, eye, centre, size, resolution)
         render_scene.render.filepath = os.path.join(folder, 'iris.png')
         bpy.ops.render.render(write_still=True, scene=render_scene.name)
         loaded = bpy.data.images.load(render_scene.render.filepath)
-        image = bpy.data.images.get(f'{material.name}_iris')
-        if image is None:
-            image = bpy.data.images.new(f'{material.name}_iris', resolution, resolution,
-                                        alpha=True)
-        elif tuple(image.size) != (resolution, resolution):
-            image.scale(resolution, resolution)
+        image = _iris_image(material_row, resolution)
         image.pixels.foreach_set(loaded.pixels[:])
         image.pack()
     finally:
@@ -235,7 +260,6 @@ def bake_iris(scene, row, resolution=512):
         bpy.data.meshes.remove(mesh)
         bpy.data.materials.remove(temp_material)
         shutil.rmtree(folder, ignore_errors=True)
-    material_row = next(r for r in settings.materials if r.mat == material)
     material_row.iris_image = image
     return image
 
@@ -259,7 +283,7 @@ class SCB_OT_BakeIris(bpy.types.Operator):
             bpy.ops.wm.save_mainfile()  # baking runs Cycles: keep the work safe
         try:
             image = bake_iris(context.scene, row)
-        except RuntimeError as exc:
+        except Exception as exc:  # report any failure in the UI; the bake cleans up after itself
             self.report({'ERROR'}, f'Bake failed: {exc}')
             return {'CANCELLED'}
         self.report({'INFO'}, f'Baked {image.name}')

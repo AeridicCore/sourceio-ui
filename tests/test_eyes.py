@@ -80,9 +80,15 @@ class EyeGeometryTest(unittest.TestCase):
         self.eye.vertex_groups[0].name = 'root'
         self.assertEqual(eye_bone(self.eye, self.s['rig']), 'root')
 
-    def test_bone_without_groups(self):
+    def test_bone_from_bone_parent_without_groups(self):
         self.eye.vertex_groups.clear()
-        self.assertEqual(eye_bone(self.eye, self.s['rig']), '')
+        self.eye.modifiers.remove(self.eye.modifiers['Armature'])
+        self.eye.parent_type, self.eye.parent_bone = 'BONE', 'DEF-eye.L'
+        self.assertEqual(eye_bone(self.eye, self.s['rig']), 'DEF-head')
+
+    def test_bone_falls_back_to_rig_root(self):
+        self.eye.vertex_groups.clear()
+        self.assertEqual(eye_bone(self.eye, self.s['rig']), 'root')
 
     def test_side(self):
         self.assertEqual(eye_side(self.eye, CENTRE_L), 'lefteye')

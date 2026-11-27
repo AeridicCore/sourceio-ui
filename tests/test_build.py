@@ -6,11 +6,13 @@ import time
 import unittest
 from pathlib import Path
 
+import bmesh
 import bpy
 
 from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, plan_model
 from SourceIO.library.utils import datamodel_v2
-from sourceio_character_builder.build import OUTPUT_NODE_NAME, build_tree, linear_to_srgb
+from sourceio_character_builder.build import (OUTPUT_NODE_NAME, apply_output_settings,
+                                              build_tree, linear_to_srgb)
 from sourceio_character_builder.flex_plan import PlanError, plan_flex
 from sourceio_character_builder.eyes import eyes_attachment
 from sourceio_character_builder.model_plan import vmt_path
@@ -262,6 +264,42 @@ class EyeBuildTest(unittest.TestCase):
     def test_refuses_two_eyes_on_one_side(self):
         self.s['eye_r'].name = 'Eye.L.001'
         self._refuses('lefteye')
+
+    def test_refuses_eyes_material_without_iris_on_other_mesh(self):
+        # e.g. a head mesh holding eye slots, exported as $model
+        self.row(self.s['eye_l']).role = 'MODEL'
+        self.material_row('eyeball_l').iris_image = None
+        self._refuses('eyeball_l')
+
+    def test_refuses_one_mesh_holding_both_eyes(self):
+        both = fixtures.add_eye('L', self.s['rig'], self.s['eye_l'].data.materials[0], 'Eyes')
+        mesh = both.data
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        mirrored = bmesh.ops.duplicate(bm, geom=bm.verts[:] + bm.faces[:])['geom']
+        for vert in [g for g in mirrored if isinstance(g, bmesh.types.BMVert)]:
+            vert.co.x = -vert.co.x
+        bm.to_mesh(mesh)
+        bm.free()
+        scan_scene(self.scene)
+        for obj in (self.s['eye_l'], self.s['eye_r']):
+            self.row(obj).role = 'SKIP'
+        self._refuses('both eyes')
+
+    def test_refuses_zero_sizes(self):
+        self.row(self.s['eye_l']).iris_size = 0.0
+        self._refuses('Iris size')
+        self.row(self.s['eye_l']).iris_size = 0.02
+        self.row(self.s['eye_l']).eye_diameter = 0.0
+        self._refuses('Diameter')
+
+    def test_scale_changed_after_build_updates_iris_size(self):
+        tree = build_tree(self.scene)
+        self.settings.model_scale = 100.0
+        apply_output_settings(tree.nodes[OUTPUT_NODE_NAME], self.settings)  # what Run does
+        eyes = {m[0]: m for m in EYEBALL.findall(plan_model(tree.nodes[OUTPUT_NODE_NAME]).qc_text)}
+        self.assertAlmostEqual(float(eyes['lefteye'][8]),
+                               self.row(self.s['eye_l']).iris_size * 100.0, places=3)
 
 
 if __name__ == '__main__':

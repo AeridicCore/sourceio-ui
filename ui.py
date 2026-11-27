@@ -117,7 +117,21 @@ class SCB_PT_materials(_Panel, bpy.types.Panel):
             return
         row = settings.materials[settings.material_index]
         if row.shader == 'EYES':
-            layout.label(text='Eye material: set it up in the Eyes panel', icon='INFO')
+            on_eye = any(r.obj is not None and r.role == 'EYE'
+                         and any(slot.material == row.mat for slot in r.obj.material_slots)
+                         for r in settings.meshes)
+            if on_eye:
+                layout.label(text='Eye material: set it up in the Eyes panel', icon='INFO')
+                return
+            col = layout.column()
+            col.use_property_split = True
+            col.prop(row, 'iris_image')
+            col.prop(row, 'base_image', text='Eyeball texture')
+            if row.base_image is None:
+                col.prop(row, 'base_color', text='Eyeball colour')
+            if row.iris_image is None:
+                col.label(text='No iris texture: pick one, or choose another shader',
+                          icon='ERROR')
             return
         col = layout.column()
         col.use_property_split = True

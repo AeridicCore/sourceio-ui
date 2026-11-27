@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 import bpy
 
-from .eyes import eye_centre, eye_side, eyes_attachment
+from .eyes import eye_centre, eye_side, eyes_attachment, holds_both_eyes
 from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
@@ -158,6 +158,12 @@ def _plan_eyes(rows, material_rows, rig):
                             'press Bake from material in the Eyes panel')
         if rig is None or row.eye_bone not in rig.data.bones:
             raise PlanError(f'{obj.name}: bone {row.eye_bone!r} is not in the rig')
+        if row.eye_diameter <= 0 or row.iris_size <= 0:
+            raise PlanError(f'{obj.name}: {"Diameter" if row.eye_diameter <= 0 else "Iris size"} '
+                            'must be greater than 0')
+        if holds_both_eyes(obj):
+            raise PlanError(f'{obj.name} holds both eyes: separate them into one mesh per eye '
+                            '(Edit Mode > Separate > By Loose Parts)')
         centre = eye_centre(obj)
         side = eye_side(obj, centre)
         if side in sides:
@@ -206,8 +212,14 @@ def _build_flex(inner, plan, objects):
         inner.links.new(node.outputs['Rule'], collector.inputs['Rules'])
 
 
+def _iris_value(row, settings):
+    """The eyeball's last QC number: the one SourceIO writes unscaled."""
+    return row.iris_size * settings.model_scale
+
+
 def apply_output_settings(output, settings):
-    """Copy paths, scale and compiler settings onto the model output node."""
+    """Copy paths, scale and compiler settings onto the model output node, and
+    the scaled iris size onto each eyeball, so a new scale reaches every value."""
     output.model_path = settings.model_path
     output.content_root = settings.content_root
     output.game_root = settings.game_root
@@ -215,6 +227,15 @@ def apply_output_settings(output, settings):
     output.compiler_backend = settings.compiler
     output.compiler_command = settings.compiler_command
     output.bst_engine_root = settings.bst_engine_root
+    eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
+    for node in output.id_data.nodes:
+        if node.bl_idname != 'SourceIOEyeballNode':
+            continue
+        row = next((r for r in eyes if node.material is not None
+                    and any(slot.material == node.material for slot in r.obj.material_slots)),
+                   None)
+        if row is not None:
+            node.pupil_scale = _iris_value(row, settings)
 
 
 def build_tree(scene):
@@ -239,6 +260,11 @@ def build_tree(scene):
     if unscanned:
         raise PlanError(f'Scan again: new materials {", ".join(unscanned)}')
     eyes = _plan_eyes(rows, material_rows, settings.rig)
+    no_iris = [m.name for m in used
+               if material_rows[m].shader == 'EYES' and material_rows[m].iris_image is None]
+    if no_iris:
+        raise PlanError(f'{", ".join(no_iris)}: the Eyes shader needs an iris texture; pick one '
+                        'in Materials, or use another shader')
 
     # Planning succeeded: from here on data is written.
     objects = {obj.name: obj for obj in exported}
@@ -285,8 +311,7 @@ def build_tree(scene):
         eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
                         bone=row.eye_bone, position=centre, diameter=row.eye_diameter,
                         z_angle=row.iris_angle,
-                        # The one eyeball number SourceIO writes unscaled.
-                        pupil_scale=row.iris_size * settings.model_scale)
+                        pupil_scale=_iris_value(row, settings))
         eyeball.armature, eyeball.material = settings.rig, material
         tree.links.new(eyeball.outputs['Eyeball'], entry.inputs['Eyeballs'])
         entries.append(entry.outputs['Model'])

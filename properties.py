@@ -6,6 +6,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        PointerProperty, StringProperty)
 
 from .eyes import eye_bone, eye_centre, eye_diameter, iris_coverage
+from .scan import trace_base
 
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
@@ -87,10 +88,14 @@ def _role_changed(row, _context):
 
 
 def _shader_changed(row, _context):
-    """Switching to Eyes: the material's picture becomes the iris, the eyeball white."""
+    """Switching to Eyes: the material's picture becomes the iris, the eyeball white.
+    Switching away from Eyes undoes that, so a mistaken switch costs nothing."""
     if row.shader == 'EYES' and row.iris_image is None:
         row.iris_image, row.base_image = row.base_image, None
         row.base_color, row.needs_check = (1.0, 1.0, 1.0, 1.0), False
+    elif row.shader != 'EYES' and row.iris_image is not None and row.base_image is None:
+        row.base_image, row.base_color, row.needs_check = trace_base(row.mat)
+        row.iris_image = None
 
 
 class SCB_MeshRow(bpy.types.PropertyGroup):
