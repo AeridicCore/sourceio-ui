@@ -12,3 +12,15 @@ tags = ["Import-Export", "Rigging"]
 blender_version_min = "5.2.0"
 
 license = ["SPDX:MIT"]
+
+# Development files stay out of the packaged zip.
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/.git/",
+  "/.gitignore",
+  "/.superpowers/",
+  "/docs/",
+  "/tests/",
+  "*.zip",
+]
