@@ -286,6 +286,14 @@ class EyeBuildTest(unittest.TestCase):
             self.row(obj).role = 'SKIP'
         self._refuses('both eyes')
 
+    def test_single_eye_crossing_the_midline_builds(self):
+        # Loona: the eyeball sphere before its lattice is wider than its offset
+        # from the middle, so it crosses X = 0 while being one eye.
+        for vertex in self.s['eye_l'].data.vertices:
+            vertex.co = fixtures.EYE_CENTRES['L'] + (vertex.co - fixtures.EYE_CENTRES['L']) * 5
+        self.row(self.s['eye_r']).role = 'SKIP'
+        build_tree(self.scene)
+
     def test_refuses_zero_sizes(self):
         self.row(self.s['eye_l']).iris_size = 0.0
         self._refuses('Iris size')

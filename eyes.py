@@ -82,11 +82,41 @@ def eye_bone(obj, rig) -> str:
 
 
 def holds_both_eyes(obj) -> bool:
-    """The mesh has a quarter or more of its vertices on each side of X = 0."""
-    world = _rest_world(obj)
-    sides = [(world @ co).x for co, _ in _original_vertices(obj)]
-    quarter = len(sides) / 4
-    return (sum(x < 0 for x in sides) >= quarter and sum(x > 0 for x in sides) >= quarter)
+    """The mesh has loose parts centred on both sides of X = 0 (two eyes in one mesh).
+
+    Counting vertices per side is not enough: an eyeball sphere shaped by a
+    lattice (Loona) can be wider than its offset from the middle.
+    """
+    if obj.mode == 'EDIT':
+        bm = bmesh.from_edit_mesh(obj.data)
+        owned = False
+    else:
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        owned = True
+    try:
+        world = _rest_world(obj)
+        seen, sides = set(), set()
+        for start in bm.verts:
+            if start in seen:
+                continue
+            seen.add(start)
+            stack, part = [start], []
+            while stack:
+                vert = stack.pop()
+                part.append(vert)
+                for edge in vert.link_edges:
+                    other = edge.other_vert(vert)
+                    if other not in seen:
+                        seen.add(other)
+                        stack.append(other)
+            x = sum((world @ vert.co).x for vert in part) / len(part)
+            if abs(x) > 1e-6:
+                sides.add(x > 0)
+        return len(sides) == 2
+    finally:
+        if owned:
+            bm.free()
 
 
 def eye_side(obj, centre) -> str:
