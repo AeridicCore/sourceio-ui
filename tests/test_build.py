@@ -2,6 +2,7 @@
 
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -123,6 +124,20 @@ class BuildTest(unittest.TestCase):
             build_tree(self.scene)
         self.assertFalse(bpy.data.node_groups)
         self.assertFalse(self.s['shirt'].data.shape_keys.key_blocks['Belly'].mute)
+
+    def test_many_shape_keys_build_quickly(self):
+        # Was 127 s for 100 keys while SourceIO re-synced the flex graph on
+        # every new node and link.
+        for index in range(100):
+            key = self.s['head'].shape_key_add(name=f'Extra{index}')
+            key.data[0].co.z = 0.01 * index
+        scan_scene(self.scene)
+        start = time.perf_counter()
+        tree = build_tree(self.scene)
+        self.assertLess(time.perf_counter() - start, 20)
+        inner = self.inner(tree)
+        self.assertEqual(len(nodes_of(inner, 'SourceIOFlexShapeRuleNode')), 103)
+        plan_model(tree.nodes[OUTPUT_NODE_NAME])
 
 
 if __name__ == '__main__':
