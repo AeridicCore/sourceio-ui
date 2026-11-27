@@ -191,6 +191,17 @@ def _build_flex(inner, plan, objects):
         inner.links.new(node.outputs['Rule'], collector.inputs['Rules'])
 
 
+def apply_output_settings(output, settings):
+    """Copy paths, scale and compiler settings onto the model output node."""
+    output.model_path = settings.model_path
+    output.content_root = settings.content_root
+    output.game_root = settings.game_root
+    output.model_scale = settings.model_scale
+    output.compiler_backend = settings.compiler
+    output.compiler_command = settings.compiler_command
+    output.bst_engine_root = settings.bst_engine_root
+
+
 def build_tree(scene):
     """Replace the scene's generated SourceIO tree; returns the new tree.
 
@@ -221,10 +232,8 @@ def build_tree(scene):
     settings.tree = tree
 
     output = _node(tree, 'SourceIOPropModelNode', (1500, 0),
-                   name=OUTPUT_NODE_NAME, model_path=settings.model_path,
-                   content_root=settings.content_root, game_root=settings.game_root,
-                   model_scale=settings.model_scale, geometry_format='DMX',
-                   compiler_backend=settings.compiler)
+                   name=OUTPUT_NODE_NAME, geometry_format='DMX')
+    apply_output_settings(output, settings)
 
     def geometry(row, y):
         node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],

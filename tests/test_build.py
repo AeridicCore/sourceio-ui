@@ -125,6 +125,15 @@ class BuildTest(unittest.TestCase):
         self.assertFalse(bpy.data.node_groups)
         self.assertFalse(self.s['shirt'].data.shape_keys.key_blocks['Belly'].mute)
 
+    def test_external_compiler_settings_reach_output(self):
+        self.settings.compiler = 'COMMAND'
+        self.settings.compiler_command = 'studiomdl.exe -nop4 -game {game} {qc}'
+        self.settings.bst_engine_root = 'C:/sfm/game/bin'
+        output = build_tree(self.scene).nodes[OUTPUT_NODE_NAME]
+        self.assertEqual(output.compiler_backend, 'COMMAND')
+        self.assertEqual(output.compiler_command, 'studiomdl.exe -nop4 -game {game} {qc}')
+        self.assertEqual(output.bst_engine_root, 'C:/sfm/game/bin')
+
     def test_many_shape_keys_build_quickly(self):
         # Was 127 s for 100 keys while SourceIO re-synced the flex graph on
         # every new node and link.

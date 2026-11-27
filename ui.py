@@ -4,7 +4,8 @@ from collections import Counter
 
 import bpy
 
-from .build import (OUTPUT_NODE_NAME, TREE_TYPE, sourceio_available,
+from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings,
+                    sourceio_available,
                     sourceio_skips_muted)
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
 from .scan import mesh_shapes
@@ -61,6 +62,10 @@ class SCB_PT_character(_Panel, bpy.types.Panel):
         for name in ('rig', 'model_path', 'material_dir', 'content_root',
                      'game_root', 'model_scale', 'compiler'):
             layout.prop(settings, name)
+        if settings.compiler == 'COMMAND':
+            layout.prop(settings, 'compiler_command')
+        elif settings.compiler == 'STUDIOMDL':
+            layout.prop(settings, 'bst_engine_root')
         layout.operator('sio_character.scan', icon='VIEWZOOM')
 
 
@@ -250,12 +255,7 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
     def execute(self, context):
         settings = context.scene.sio_character
         output = settings.tree.nodes[OUTPUT_NODE_NAME]
-        # Paths edited after Build still apply.
-        output.model_path = settings.model_path
-        output.content_root = settings.content_root
-        output.game_root = settings.game_root
-        output.model_scale = settings.model_scale
-        output.compiler_backend = settings.compiler
+        apply_output_settings(output, settings)  # edits made after Build apply
         window, area = _show_tree(context, settings.tree)
         region = next(r for r in area.regions if r.type == 'WINDOW')
         operator = getattr(bpy.ops.sourceio, _SOURCEIO_ACTIONS[self.action])

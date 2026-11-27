@@ -118,6 +118,13 @@ class SCB_Settings(bpy.types.PropertyGroup):
     model_scale: FloatProperty(name='Scale', default=39.37, min=0.0001,
                                description='Blender units to Source units')
     compiler: EnumProperty(name='Compiler', items=_COMPILERS, default='BUILTIN')
+    compiler_command: StringProperty(
+        name='Compiler command',
+        description='Custom command: studiomdl with {game} and {qc}, e.g. '
+                    '"C:/SFM/game/bin/studiomdl.exe" -nop4 -game {game} {qc}')
+    bst_engine_root: StringProperty(
+        name='Engine bin folder', subtype='DIR_PATH',
+        description='Blender Source Tools: folder containing studiomdl.exe')
     tree: PointerProperty(name='Node tree', type=bpy.types.NodeTree)
     meshes: CollectionProperty(type=SCB_MeshRow)
     mesh_index: IntProperty()
