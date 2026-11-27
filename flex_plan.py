@@ -5,8 +5,9 @@ Naming conventions, as used by ReVAmped and Blender Source Tools:
 - ``X.L`` / ``X.R``: one stereo controller ``X`` driving both sides.
 - ``P1_P2[_...]``: a corrective, every ``_`` part being another shape key of
   the same mesh. It has no controller of its own; its weight is the product of
-  its parts' controllers. A sided part ``X.L`` stands for stereo controller
-  ``X``; a sided corrective and its ``.L``/``.R`` mirror form one stereo rule.
+  its parts' controllers. In a one-sided corrective (``A.L_B``) a sided part
+  stands for that side of stereo controller ``A`` (``left_A * B``), so mono
+  parts stay mono.
 - ``=== ... ===``: a divider key, never exported.
 
 A shape-key name muted on any mesh is skipped on every mesh.
@@ -49,11 +50,11 @@ class ShapeRule:
 
 @dataclass(frozen=True)
 class StereoRule:
-    """A ``.L``/``.R`` key pair driven by the product of ``factors``."""
+    """A ``.L``/``.R`` key pair driven by one stereo controller."""
     object_name: str
     left: str
     right: str
-    factors: tuple[str, ...]
+    controller: str
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,20 @@ class CorrectiveRule:
     drivers: tuple[str, ...]
 
 
-Rule = ShapeRule | StereoRule | CorrectiveRule
+@dataclass(frozen=True)
+class SidedCorrectiveRule:
+    """A one-sided corrective key: product of side-qualified ``factors``.
+
+    ``factors`` name controllers as studiomdl sees them after SourceIO splits
+    stereo controllers, e.g. ``('MouthOpen', 'left_MouthGrin')``. Driving it
+    through a Stereo rule instead would make SourceIO split the mono parts too.
+    """
+    object_name: str
+    shape: str
+    factors: tuple[str, ...]
+
+
+Rule = ShapeRule | StereoRule | CorrectiveRule | SidedCorrectiveRule
 
 
 @dataclass(frozen=True)
@@ -74,7 +88,6 @@ class FlexPlan:
     rules: tuple[Rule, ...]
     skipped_names: frozenset[str]
     to_mute: tuple[tuple[str, str], ...]
-    unpaired: tuple[tuple[str, str], ...]
     renamed: tuple[tuple[str, str], ...]
 
     @property
@@ -129,7 +142,6 @@ def plan_flex(meshes: Sequence[MeshShapes]) -> FlexPlan:
         return name
 
     rules: list[Rule] = []
-    unpaired: list[tuple[str, str]] = []
     for mesh in meshes:
         obj = mesh.object_name
         active = [name for name, _ in mesh.shapes if name not in skipped]
@@ -143,19 +155,11 @@ def plan_flex(meshes: Sequence[MeshShapes]) -> FlexPlan:
         base = names - correctives.keys()
         paired = {name for name in base if _side(name) and _mirror(name) in base}
 
-        def part_controller(part: str) -> str:
+        def factor(part: str) -> str:
             if part in paired:
-                return controller(part[:-2], True)
+                prefix = 'left_' if part.endswith('.L') else 'right_'
+                return prefix + controller(part[:-2], True)
             return controller(part, False)
-
-        def sided_mirror(name: str) -> str | None:
-            """Mirror corrective of a one-sided corrective, if any."""
-            parts = correctives[name]
-            sides = {_side(p) for p in parts if p in paired}
-            if len(sides) != 1:
-                return None
-            mirror = '_'.join(_mirror(p) if p in paired else p for p in parts)
-            return mirror if mirror in correctives else None
 
         done = set()
         for name in active:
@@ -163,23 +167,14 @@ def plan_flex(meshes: Sequence[MeshShapes]) -> FlexPlan:
                 continue
             if name in correctives:
                 parts = correctives[name]
-                mirror = sided_mirror(name)
-                if mirror is not None:
-                    sides = {_side(p) for p in parts if p in paired}
-                    left, right = ((name, mirror) if sides == {'.L'}
-                                   else (mirror, name))
-                    rules.append(StereoRule(obj, left, right, tuple(
-                        part_controller(p) for p in correctives[left])))
-                    done.add(mirror)
+                if any(part in paired for part in parts):
+                    rules.append(SidedCorrectiveRule(obj, name, tuple(map(factor, parts))))
                 else:
-                    rules.append(CorrectiveRule(
-                        obj, name, tuple(part_controller(p) for p in parts)))
-                    if any(p in paired for p in parts):
-                        unpaired.append((obj, name))
+                    rules.append(CorrectiveRule(obj, name, tuple(map(factor, parts))))
             elif name in paired:
                 stem = name[:-2]
                 rules.append(StereoRule(obj, stem + '.L', stem + '.R',
-                                        (controller(stem, True),)))
+                                        controller(stem, True)))
                 done.add(_mirror(name))
             else:
                 rules.append(ShapeRule(obj, name, controller(name, False)))
@@ -188,4 +183,4 @@ def plan_flex(meshes: Sequence[MeshShapes]) -> FlexPlan:
         controllers=tuple(Controller(name, stereo) for name, (stereo, _)
                           in sorted(controllers.items())),
         rules=tuple(rules), skipped_names=skipped, to_mute=to_mute,
-        unpaired=tuple(unpaired), renamed=tuple(renamed.items()))
+        renamed=tuple(renamed.items()))

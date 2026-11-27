@@ -8,11 +8,12 @@ from pathlib import Path
 
 import bpy
 
-from SourceIO.blender_bindings.ui.export_nodes.build_graph import plan_model
+from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, plan_model
+from SourceIO.library.utils import datamodel_v2
 from sourceio_character_builder.build import OUTPUT_NODE_NAME, build_tree, linear_to_srgb
-from sourceio_character_builder.flex_plan import PlanError
+from sourceio_character_builder.flex_plan import PlanError, plan_flex
 from sourceio_character_builder.model_plan import vmt_path
-from sourceio_character_builder.scan import scan_scene
+from sourceio_character_builder.scan import mesh_shapes, scan_scene
 from sourceio_character_builder.tests import fixtures
 
 
@@ -89,18 +90,25 @@ class BuildTest(unittest.TestCase):
         inner = self.inner(tree)
         names = {n.control_name for n in nodes_of(inner, 'SourceIOFlexControllerNode')}
         self.assertEqual(names, {'BodyCurvy', 'Smile', 'JawOpen'})
-        stereo = next(n for n in nodes_of(inner, 'SourceIOFlexStereoRuleNode')
-                      if n.left_shape == 'Smile.L_JawOpen')
-        self.assertEqual(stereo.right_shape, 'Smile.R_JawOpen')
-        math = stereo.inputs['Value'].links[0].from_node
-        self.assertEqual((math.bl_idname, math.operation),
-                         ('SourceIOFlexMathNode', 'MULTIPLY'))
+        corrective = next(n for n in nodes_of(inner, 'SourceIOFlexShapeRuleNode')
+                          if n.shape_name == 'Smile.L_JawOpen')
+        expression = corrective.inputs['Value'].links[0].from_node
+        self.assertEqual((expression.bl_idname, expression.expression),
+                         ('SourceIOFlexRawExpressionNode', 'left_Smile * JawOpen'))
         curvy = [n for n in nodes_of(inner, 'SourceIOFlexShapeRuleNode')
                  if n.shape_name == 'BodyCurvy']
         self.assertEqual(len(curvy), 2)
         self.assertEqual(len({n.inputs['Value'].links[0].from_node for n in curvy}), 1)
-        manifest = plan_model(tree.nodes[OUTPUT_NODE_NAME]).manifest()
-        self.assertIn('Smile', manifest)
+
+    def test_exported_controllers_match_panel_count(self):
+        # SourceIO splits every controller used in a Stereo rule; a mono part
+        # of a one-sided corrective (JawOpen) must stay one controller.
+        tree = build_tree(self.scene)
+        export_plan(plan_model(tree.nodes[OUTPUT_NODE_NAME]))
+        head = next(Path(self.settings.content_root).rglob('head_x.dmx'))
+        controls = {c.name for c in datamodel_v2.load(head).root['combinationOperator']['controls']}
+        self.assertEqual(controls, {'right_Smile', 'left_Smile', 'JawOpen'})
+        self.assertEqual(plan_flex(mesh_shapes(self.settings.meshes)).mdl_count, 4)
 
     def test_muted_propagated(self):
         tree = build_tree(self.scene)
@@ -145,7 +153,8 @@ class BuildTest(unittest.TestCase):
         tree = build_tree(self.scene)
         self.assertLess(time.perf_counter() - start, 20)
         inner = self.inner(tree)
-        self.assertEqual(len(nodes_of(inner, 'SourceIOFlexShapeRuleNode')), 103)
+        # 101 head shapes, BodyCurvy on body and shirt, 2 one-sided correctives.
+        self.assertEqual(len(nodes_of(inner, 'SourceIOFlexShapeRuleNode')), 105)
         plan_model(tree.nodes[OUTPUT_NODE_NAME])
 
 

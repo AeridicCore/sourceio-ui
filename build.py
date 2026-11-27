@@ -10,8 +10,8 @@ from importlib import import_module
 
 import bpy
 
-from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, StereoRule,
-                        plan_flex)
+from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedCorrectiveRule,
+                        StereoRule, plan_flex)
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
 from .properties import SHADER_NODE
 from .scan import mesh_shapes
@@ -162,15 +162,6 @@ def _build_flex(inner, plan, objects):
         inner.links.new(node.outputs['Controller'], collector.inputs['Controllers'])
         controllers[controller.name] = node.outputs['Value']
 
-    def product(factors, y):
-        value = controllers[factors[0]]
-        for factor in factors[1:]:
-            math = _node(inner, 'SourceIOFlexMathNode', (450, y), operation='MULTIPLY')
-            inner.links.new(value, math.inputs['A'])
-            inner.links.new(controllers[factor], math.inputs['B'])
-            value = math.outputs['Value']
-        return value
-
     for index, rule in enumerate(plan.rules):
         y = -index * 200
         obj = objects[rule.object_name]
@@ -182,12 +173,19 @@ def _build_flex(inner, plan, objects):
             node = _node(inner, 'SourceIOFlexStereoRuleNode', (900, y), obj=obj,
                          right_shape=rule.right, left_shape=rule.left,
                          group_id=group_id)
-            inner.links.new(product(rule.factors, y), node.inputs['Value'])
+            inner.links.new(controllers[rule.controller], node.inputs['Value'])
         elif isinstance(rule, CorrectiveRule):
             node = _node(inner, 'SourceIOFlexCorrectiveRuleNode', (900, y),
                          obj=obj, shape_name=rule.shape, group_id=group_id)
             _link_in_order(inner, [controllers[d] for d in rule.drivers],
                            node.inputs['Drivers'])
+        elif isinstance(rule, SidedCorrectiveRule):
+            # left_/right_ names exist once SourceIO splits the stereo controllers.
+            expression = _node(inner, 'SourceIOFlexRawExpressionNode', (450, y),
+                               expression=' * '.join(rule.factors))
+            node = _node(inner, 'SourceIOFlexShapeRuleNode', (900, y),
+                         obj=obj, shape_name=rule.shape, group_id=group_id)
+            inner.links.new(expression.outputs['Value'], node.inputs['Value'])
         inner.links.new(node.outputs['Rule'], collector.inputs['Rules'])
 
 

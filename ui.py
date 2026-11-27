@@ -140,17 +140,16 @@ class SCB_PT_flexes(_Panel, bpy.types.Panel):
         if plan.mdl_count > HLMV_FLEX_CONTROLLER_LIMIT:
             box = layout.box()
             box.alert = True
-            box.label(text=f'Over {HLMV_FLEX_CONTROLLER_LIMIT}: HLMV crashes, '
-                           'SFM may cope', icon='ERROR')
-            box.label(text='Mute shape keys to leave flexes out')
+            box.label(text=f'Over {HLMV_FLEX_CONTROLLER_LIMIT}: SFM\'s studiomdl '
+                           'fails to compile', icon='ERROR')
+            box.label(text=f'Mute shape keys to remove {plan.mdl_count - HLMV_FLEX_CONTROLLER_LIMIT} '
+                           'controllers (stereo counts as 2)')
         mutes = Counter(shape for _, shape in plan.to_mute)
         self._list(layout, 'Will be muted (muted elsewhere or a divider):',
                    [f'{name}: on {count} mesh{"es" if count > 1 else ""}'
                     for name, count in mutes.items()])
         self._list(layout, 'Renamed controllers:',
                    [f'{source} → {target}' for source, target in plan.renamed])
-        self._list(layout, 'Correctives without a mirror side:',
-                   [f'{obj}: {shape}' for obj, shape in plan.unpaired])
 
     @staticmethod
     def _list(layout, title, lines):

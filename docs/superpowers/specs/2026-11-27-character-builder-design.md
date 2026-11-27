@@ -259,18 +259,17 @@ Nodes created:
      stands for stereo controller `X`.
      - Correctives with no sided part (`EyesAngry_EyesSad`) → Corrective rule,
        drivers = the parts' controllers.
-     - Correctives with sided parts are paired with their mirror (swap
-       `.L`↔`.R` in every part; also covers a trailing side like
-       `MouthOpen_MouthGrin.L`). The pair → Stereo rule (left/right keys)
-       whose value is Flex arithmetic *Multiply* of the parts' controllers;
-       SourceIO's stereo expansion writes `left_`/`right_` copies, so each
-       side reads its own half. Covers Loona's `A.L_B.L`, `A_B.L` and
-       `A.L_B` forms (225 correctives).
+     - Correctives with a sided part (`A.L_B.L`, `A_B.L`, `A.L_B`, 225 on
+       Loona) → one Shape rule per key, its value a Flex raw expression of
+       the side-qualified product (`left_A * left_B`, `MouthOpen *
+       left_MouthGrin`). *(Revised during implementation)* The first design
+       paired mirrors into a Stereo rule with a Multiply value, but SourceIO
+       splits **every** controller used in a Stereo rule, so mono parts
+       (`MouthOpen`) became stereo: 134 real controllers against 128 shown.
+       Verified on the exported DMX.
      - *(Builder's call)* Not a Corrective rule with stereo drivers: that node
        re-splits one key by stereo balance, which is wrong for keys that are
        already one-sided.
-     - A sided corrective without a mirror key → Corrective rule with the
-       stereo controllers as drivers, listed in the panel as "unpaired".
    - Every controller linked to the collector's *Controllers*, every rule to
      *Rules*.
    - Nodes laid out in columns (controllers | math | rules) so the inner tree
