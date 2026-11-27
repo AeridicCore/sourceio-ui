@@ -102,12 +102,20 @@ the number), so adding Eye/Eyes does not change saved choices.
 
 ### Bake from material
 
-Operator on an eye. Saves the .blend first. Bakes the material's colour
-(Cycles, **CPU**, Diffuse colour only) into a 512×512 packed image
-`<material>_iris`, through a temporary copy of the eye with modifiers
-applied (what gets exported) and a temporary UV map holding the front
-projection above. The user's mesh is not modified. Restores mode, selection
-and render settings.
+Operator on an eye. Saves the .blend first. Renders the eye straight from
+the front (orthographic camera along +Y, `W` wide, centred on the eye centre,
+i.e. the `$iris` projection frame) into a 512×512 packed RGBA image
+`<material>_iris`, transparent outside the eye. It uses a temporary scene
+holding only a copy of the eye (modifiers applied, rest pose) whose
+material copy emits the Principled Base Color, rendered with CPU Cycles and
+the Standard view transform. The user's scene, mesh and material are not
+modified.
+
+*(Revised during implementation)* The first version was a texture bake
+through a temporary front-projection UV map. Loona's iris is drawn by
+parallax rings that use the view direction, which a texture bake does not
+provide: it came out as plain red. The front render shows the eye as
+Source's projection does.
 
 ### Build
 

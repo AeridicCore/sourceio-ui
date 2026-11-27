@@ -1,12 +1,17 @@
 """Eye geometry for SFM eyeballs: centre, size, bone, side, iris projection.
 
 Source's ``Eyes`` shader projects ``$iris`` flat along the eye's forward
-axis, which studiomdl sets to Blender -Y (its default 90° Z rotation undone)
-with Blender +Z up. See ``docs/superpowers/specs/2026-11-27-eyes-design.md``.
+axis. For SourceIO's DMX the compiled eyeball's forward is Blender -Y and up
+is Blender +Z (checked on a compiled model). See
+``docs/superpowers/specs/2026-11-27-eyes-design.md``.
 """
 
+import os
 import re
+import shutil
+import tempfile
 from contextlib import contextmanager
+from math import pi
 from statistics import median
 
 import bmesh
@@ -19,6 +24,8 @@ _LEFT = re.compile(r'(?i)(^|[._\s-])(l|left)([._\s-]|$)|left')
 _RIGHT = re.compile(r'(?i)(^|[._\s-])(r|right)([._\s-]|$)|right')
 #: World axes of an eye looking straight ahead: forward, left, up.
 _FORWARD, _LEFT_AXIS, _UP = Vector((0, -1, 0)), Vector((1, 0, 0)), Vector((0, 0, 1))
+#: Head-room around the exported eye in the iris picture (keeps its rim off the edge).
+_IRIS_MARGIN = 1.05
 
 
 def _rest_world(obj):
@@ -143,84 +150,91 @@ def iris_coverage(obj, centre, rig) -> float:
             offsets = [world @ vertex.co - centre for vertex in mesh.vertices]
         finally:
             evaluated.to_mesh_clear()
-    return 2 * max(max(abs(d.dot(_LEFT_AXIS)), abs(d.dot(_UP))) for d in offsets)
+    return 2 * _IRIS_MARGIN * max(max(abs(d.dot(_LEFT_AXIS)), abs(d.dot(_UP))) for d in offsets)
 
 
-@contextmanager
-def _bake_state(scene):
-    """Restore mode, selection and render settings."""
-    view_layer = bpy.context.view_layer
-    active = view_layer.objects.active
-    mode = active.mode if active is not None else 'OBJECT'
-    selected = [obj for obj in view_layer.objects if obj.select_get()]
-    render = (scene.render.engine, scene.cycles.device, scene.cycles.samples)
-    if mode != 'OBJECT':
-        bpy.ops.object.mode_set(mode='OBJECT')
-    try:
-        yield
-    finally:
-        scene.render.engine, scene.cycles.device, scene.cycles.samples = render
-        for obj in view_layer.objects:
-            obj.select_set(obj in selected)
-        view_layer.objects.active = active
-        if mode != 'OBJECT':
-            bpy.ops.object.mode_set(mode=mode)
+def _front_render_scene(eye, centre, size, resolution):
+    """Temporary scene holding only ``eye`` and an orthographic camera in front of it.
+
+    The camera looks along +Y at the face, so image right is +X and up is +Z:
+    the same frame as :func:`front_uv` and Source's ``$iris`` projection.
+    """
+    scene = bpy.data.scenes.new('sio_iris_render')
+    scene.collection.objects.link(eye)
+    camera = bpy.data.objects.new('sio_iris_camera', bpy.data.cameras.new('sio_iris_camera'))
+    camera.data.type, camera.data.ortho_scale = 'ORTHO', size
+    camera.data.clip_start, camera.data.clip_end = 0.001, 10.0
+    camera.location = centre + _FORWARD  # 1 m in front of the eye
+    camera.rotation_euler = (pi / 2, 0.0, 0.0)
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    render = scene.render
+    render.engine = 'CYCLES'
+    scene.cycles.device, scene.cycles.samples = 'CPU', 16  # no eGPU dependency
+    render.resolution_x = render.resolution_y = resolution
+    render.resolution_percentage = 100
+    render.film_transparent = True  # alpha 0 outside the eye: Source shows the base there
+    render.image_settings.file_format, render.image_settings.color_mode = 'PNG', 'RGBA'
+    scene.view_settings.view_transform, scene.view_settings.look = 'Standard', 'None'
+    scene.view_settings.exposure, scene.view_settings.gamma = 0.0, 1.0
+    return scene, camera
 
 
 def bake_iris(scene, row, resolution=512):
-    """Bake the eye material's colour as the ``$iris`` front view; returns the image.
+    """Render the eye straight from the front as its ``$iris`` texture; returns the image.
 
-    Works on temporary copies (the eye with its modifiers applied at rest pose,
-    and its material), so the user's mesh and material are not changed. The
-    packed image ``<material>_iris`` becomes the material row's iris texture.
+    A front render rather than a texture bake: Source projects ``$iris`` flat
+    along the eye's forward axis, and eye materials that use the view
+    direction (parallax irises like Loona's) only look right from the front.
+    Uses temporary copies (the eye with its modifiers applied at rest pose, its
+    material emitting the Principled Base Color) in a temporary scene, so the
+    user's data is unchanged. The packed image ``<material>_iris`` becomes the
+    material row's iris texture.
     """
     obj, settings = row.obj, scene.sio_character
     material = next(slot.material for slot in obj.material_slots if slot.material)
-    centre = eye_centre(obj)  # before leaving Edit Mode: uses the live selection
+    centre = eye_centre(obj)
     size = row.iris_size or row.eye_diameter
-    name = f'{material.name}_iris'
-    image = bpy.data.images.get(name)
-    if image is None:
-        image = bpy.data.images.new(name, resolution, resolution)
-    elif tuple(image.size) != (resolution, resolution):
-        image.scale(resolution, resolution)
-    with _bake_state(scene), _rest_pose(settings.rig):
+    with _rest_pose(settings.rig):
         depsgraph = bpy.context.evaluated_depsgraph_get()
         mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph))
-        temp_material = material.copy()
-        temp = bpy.data.objects.new('sio_iris_bake', mesh)
-        try:
-            mesh.materials.clear()
-            mesh.materials.append(temp_material)
-            for polygon in mesh.polygons:
-                polygon.material_index = 0
-            scene.collection.objects.link(temp)
-            world = _rest_world(obj)
-            temp.matrix_world = world
-            uv = mesh.uv_layers.new(name='sio_iris')
-            mesh.uv_layers.active = uv  # bake target; the material keeps its render UVs
-            for loop in mesh.loops:
-                uv.data[loop.index].uv = front_uv(world @ mesh.vertices[loop.vertex_index].co,
-                                                  centre, size)
-            target = temp_material.node_tree.nodes.new('ShaderNodeTexImage')
-            target.image = image
-            temp_material.node_tree.nodes.active = target
-            for other in bpy.context.view_layer.objects:
-                other.select_set(other is temp)
-            bpy.context.view_layer.objects.active = temp
-            scene.render.engine = 'CYCLES'
-            scene.cycles.device, scene.cycles.samples = 'CPU', 4  # no eGPU dependency
-            if _emit_base_colour(temp_material):
-                bpy.ops.object.bake(type='EMIT', margin=16, use_clear=True,
-                                    target='IMAGE_TEXTURES')
-            else:
-                bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=16,
-                                    use_clear=True, target='IMAGE_TEXTURES')
-        finally:
-            bpy.data.objects.remove(temp)
-            bpy.data.meshes.remove(mesh)
-            bpy.data.materials.remove(temp_material)
-    image.pack()
+    temp_material = material.copy()
+    eye = bpy.data.objects.new('sio_iris_eye', mesh)
+    render_scene = camera = loaded = None
+    folder = tempfile.mkdtemp(prefix='sio_iris_')
+    try:
+        if not _emit_base_colour(temp_material):
+            raise RuntimeError(f'{material.name} has no Principled BSDF to take the colour from')
+        mesh.materials.clear()
+        mesh.materials.append(temp_material)
+        for polygon in mesh.polygons:
+            polygon.material_index = 0
+        eye.matrix_world = _rest_world(obj)
+        render_scene, camera = _front_render_scene(eye, centre, size, resolution)
+        render_scene.render.filepath = os.path.join(folder, 'iris.png')
+        bpy.ops.render.render(write_still=True, scene=render_scene.name)
+        loaded = bpy.data.images.load(render_scene.render.filepath)
+        image = bpy.data.images.get(f'{material.name}_iris')
+        if image is None:
+            image = bpy.data.images.new(f'{material.name}_iris', resolution, resolution,
+                                        alpha=True)
+        elif tuple(image.size) != (resolution, resolution):
+            image.scale(resolution, resolution)
+        image.pixels.foreach_set(loaded.pixels[:])
+        image.pack()
+    finally:
+        if loaded is not None:
+            bpy.data.images.remove(loaded)
+        if render_scene is not None:
+            bpy.data.scenes.remove(render_scene)
+        if camera is not None:
+            camera_data = camera.data
+            bpy.data.objects.remove(camera)
+            bpy.data.cameras.remove(camera_data)
+        bpy.data.objects.remove(eye)
+        bpy.data.meshes.remove(mesh)
+        bpy.data.materials.remove(temp_material)
+        shutil.rmtree(folder, ignore_errors=True)
     material_row = next(r for r in settings.materials if r.mat == material)
     material_row.iris_image = image
     return image

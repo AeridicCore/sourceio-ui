@@ -71,7 +71,7 @@ class EyeGeometryTest(unittest.TestCase):
         uvs = [front_uv(self.eye.matrix_world @ v.co, centre, size) for v in mesh.vertices]
         self.eye.evaluated_get(depsgraph).to_mesh_clear()
         self.assertTrue(all(0.0 <= c <= 1.0 for uv in uvs for c in uv))
-        self.assertAlmostEqual(size, 2 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
+        self.assertAlmostEqual(size, 2 * 1.05 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
 
     def test_bone_is_eye_bone_parent(self):
         self.assertEqual(eye_bone(self.eye, self.s['rig']), 'DEF-head')

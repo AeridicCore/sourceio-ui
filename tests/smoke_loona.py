@@ -5,8 +5,9 @@ Run on a *copy* of the .blend, never the original::
     blender -b COPY.blend --factory-startup --python-exit-code 1 \
         --python tests/smoke_loona.py -- SANDBOX OUT_DIR
 
-Scans, builds, plans with SourceIO, then exports and compiles with the
-built-in studiomdl into ``OUT_DIR`` and prints what happened.
+Scans, sets up and bakes the eyes, builds, plans with SourceIO, exports and
+compiles into ``OUT_DIR``, then reads the eyeballs and the ``eyes``
+attachment back from the compiled ``.mdl`` and compares them to the scene.
 """
 
 import re
@@ -29,7 +30,11 @@ from SourceIO.blender_bindings.ui.export_nodes.build_graph import (  # noqa: E40
     compile_plan, export_plan, plan_model)
 from sourceio_character_builder.build import OUTPUT_NODE_NAME, build_tree  # noqa: E402
 from sourceio_character_builder.flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, plan_flex  # noqa: E402
+from sourceio_character_builder.eyes import bake_iris, eye_centre  # noqa: E402
 from sourceio_character_builder.scan import mesh_shapes, scan_scene  # noqa: E402
+from SourceIO.library.models.mdl.v44.mdl_file import MdlV44  # noqa: E402
+from SourceIO.library.utils import FileBuffer  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 scene = bpy.context.scene
 scan_scene(scene)
@@ -49,6 +54,22 @@ rows = {row.obj.name: row for row in settings.meshes}
 # As in loona.qc: panties share the pants bodygroup, chipped ears share ears.
 rows['ReVAmped_panties1'].switch_to = bpy.data.objects['ReVAmped_pants_loona']
 rows['ReVAmped_ears_Loona_chipped'].switch_to = bpy.data.objects['ReVAmped_ears_Loona']
+
+# Eyes: the rows were scanned before eyes existed, so set them like a user would.
+centres = {}
+for name in ('Eye.L', 'Eye.R'):
+    rows[name].eye_diameter = rows[name].iris_size = 0.0  # measure afresh
+    rows[name].role = 'EYE'
+    material = bpy.data.objects[name].material_slots[0].material
+    next(r for r in settings.materials if r.mat == material).shader = 'EYES'
+    start = time.perf_counter()
+    image = bake_iris(scene, rows[name])
+    image.filepath_raw, image.file_format = str(out / f'{image.name}.png'), 'PNG'
+    image.save()
+    centres[name] = eye_centre(rows[name].obj)
+    print(f'SMOKE eye {name}: bone {rows[name].eye_bone}, diameter {rows[name].eye_diameter:.4f}, '
+          f'iris size {rows[name].iris_size:.4f}, bake {time.perf_counter() - start:.1f} s '
+          f'-> {image.filepath_raw}')
 
 flex = plan_flex(mesh_shapes(settings.meshes))
 print(f'SMOKE flex: {flex.slider_count} sliders, {flex.mdl_count} controllers, '
@@ -80,3 +101,35 @@ log = compile_plan(plan)
 print(f'SMOKE compile: {time.perf_counter() - start:.1f} s')
 print('SMOKE log tail:', *log.splitlines()[-15:], sep='\n  ')
 print('SMOKE mdl exists:', plan.model_file.exists(), plan.model_file)
+
+
+def bone_to_pose(bone):
+    """Model-space matrix of a compiled bone (its pose_to_bone inverted)."""
+    rows3x4 = bone.pose_to_bone.transpose()
+    return Matrix([list(r) for r in rows3x4] + [[0, 0, 0, 1]]).inverted()
+
+
+# SourceIO's DMX keeps Blender's axes: the compiled model space is Blender x scale.
+scale = settings.model_scale
+with FileBuffer(plan.model_file) as buffer:
+    mdl = MdlV44.from_buffer(buffer)
+eyeballs = [eye for part in mdl.body_parts for model in part.models for eye in model.eyeballs]
+for eye in eyeballs:
+    pose = bone_to_pose(mdl.bones[eye.bone_index])
+    got_org = pose @ Vector(eye.org)
+    # SourceIO's reader leaves eyeball names empty: +X is the character's left.
+    blender_name = 'Eye.L' if got_org.x > 0 else 'Eye.R'
+    want = centres[blender_name] * scale
+    got_forward = (pose.to_3x3() @ Vector(eye.forward)).normalized()
+    print(f'SMOKE mdl {blender_name}: bone {mdl.bones[eye.bone_index].name}, org {tuple(round(c, 3) for c in got_org)} '
+          f'(want {tuple(round(c, 3) for c in want)}), forward {tuple(round(c, 3) for c in got_forward)} '
+          f'(want (0, -1, 0)), iris value {1 / eye.iris_scale:.3f} '
+          f'(want {rows[blender_name].iris_size * scale:.3f}), radius {eye.radius:.3f}')
+attachment = next(a for a in mdl.attachments if a.name == 'eyes')
+local = Matrix([list(attachment.matrix[i * 4:i * 4 + 4]) for i in range(3)] + [[0, 0, 0, 1]])
+world = bone_to_pose(mdl.bones[attachment.parent_bone]) @ local
+mid = (centres['Eye.L'] + centres['Eye.R']) / 2 * scale
+print(f'SMOKE mdl eyes attachment: bone {mdl.bones[attachment.parent_bone].name}, '
+      f'pos {tuple(round(c, 3) for c in world.translation)} (want {tuple(round(c, 3) for c in mid)}), '
+      f'X {tuple(round(c, 3) for c in world.col[0][:3])} (want (0, -1, 0)), '
+      f'Z {tuple(round(c, 3) for c in world.col[2][:3])} (want (0, 0, 1))')

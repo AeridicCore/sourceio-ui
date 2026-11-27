@@ -35,16 +35,37 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    as `"C:/…/SourceFilmmaker/game/bin/studiomdl.exe" -nop4 -game {game} {qc}`
    and *Blender Source Tools* the folder containing `studiomdl.exe`.
    Press **Scan scene**.
-   bodygroup mesh (it becomes an alternative in that mesh's bodygroup, e.g.
-   panties as an alternative to pants). *QC name* is the name written to the
-   QC and the mesh file name.
+2. **Meshes**: every mesh deformed by the rig, each as `$model` (always on),
+   **Bodygroup** (switchable), **Eye** or **Skip**. For a bodygroup,
+   *Switches to* picks **Blank** (its own bodygroup, which can be switched
+   off) or another bodygroup mesh (it becomes an alternative in that mesh's
+   bodygroup, e.g. panties as an alternative to pants). *QC name* is the name
+   written to the QC and the mesh file name.
 3. **Materials**: the VMT shader per material. The base texture and normal
    map are read from the material's Principled BSDF. A material with no
    texture gets a 32×32 texture of its base colour. VMTs and VTFs are named
    after the material: `<material>.vmt`, `<material>.vtf`, `<material>_n.vtf`.
    A warning icon means the material mixes several images or adjusts
    colours, so only the first image is exported.
-4. **Flexes**: how many sliders and flex controllers the model will have.
+4. **Eyes**: meshes made only of eye materials become **Eye** (a merged
+   mesh mixing eye and other materials stays Skip). Each eye is its own
+   `$model` with an `eyeball`, using the dx8 **Eyes** shader:
+   - *Iris texture*: the image found in the eye material, or **Bake from
+     material**, which renders the eye straight from the front (the view
+     Source projects onto the eye), so procedural and parallax irises work.
+     It saves the file first, uses CPU Cycles in a temporary scene and
+     doesn't change your mesh or material. It takes the colour from the
+     material's Principled BSDF Base Color.
+   - *Eyeball colour/texture*: the rest of the eye, white by default.
+   - The eye's centre is the median of its **selected vertices**, read before
+     modifiers (a lattice doesn't move it): select the eyeball's vertices in
+     Edit Mode and Build again to move it. *Bone* is the eye bone's parent
+     (usually the head), *Diameter* is measured from the mesh, *Iris size* is
+     the width the iris picture covers.
+   - With both eyes, Build adds the `"eyes"` attachment halfway between them
+     (facing forward) and `$eyeposition`, which SFM's viewTarget uses.
+   - Model scale is applied by SourceIO; never add `$scale` yourself.
+5. **Flexes**: how many sliders and flex controllers the model will have.
    Muting a shape key is how you leave a flex out: a name muted on any mesh
    is left out on every mesh (Build mutes the other copies too; Ctrl+Z
    undoes it). Keys named like `=== Section ===` are dividers and are always
@@ -55,7 +76,7 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    flex heads (`FixedVector: capacity exceeded`, e.g. the ReVAmped Loona
    head) that SFM's own studiomdl compiles. Use *Custom command* with SFM's
    `studiomdl.exe` for those.
-5. **Build**: **Build nodes** creates (or replaces) the generated node tree.
+6. **Build**: **Build nodes** creates (or replaces) the generated node tree.
    Then **Preview**, **Export** or **Compile** run SourceIO on it.
 
 Rescanning keeps your choices for meshes and materials that still exist.
@@ -75,9 +96,9 @@ the nodes.
 
 ## Not done yet
 
-- Eyes (`eyeball`), `$proceduralbones`, jigglebones, attachments, hitboxes,
-  skins, LODs and bone renames. Add them in the node tree with SourceIO's own
-  nodes after building (they are replaced on the next Build).
+- `eyelid` flexes, `$proceduralbones`, jigglebones, other attachments,
+  hitboxes, skins, LODs and bone renames. Add them in the node tree with
+  SourceIO's own nodes after building (they are replaced on the next Build).
 
 ## Tests
 

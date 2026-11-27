@@ -200,7 +200,7 @@ class EyeScanTest(unittest.TestCase):
         self.assertEqual(row.eye_bone, 'DEF-head')
         self.assertAlmostEqual(row.eye_diameter, 2 * fixtures.EYE_RADIUS, places=5)
         # Iris size covers the exported eye, which the fixture's Displace moves 0.1 in X.
-        self.assertAlmostEqual(row.iris_size, 2 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
+        self.assertAlmostEqual(row.iris_size, 2 * 1.05 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
         self.assertEqual(row.iris_angle, 0.0)
         self.assertTrue(self.settings.eyes_attachment)
 
@@ -230,7 +230,7 @@ class EyeScanTest(unittest.TestCase):
         row.role = 'EYE'
         self.assertEqual(row.eye_bone, 'DEF-head')
         self.assertAlmostEqual(row.eye_diameter, 2 * fixtures.EYE_RADIUS, places=5)
-        self.assertAlmostEqual(row.iris_size, 2 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
+        self.assertAlmostEqual(row.iris_size, 2 * 1.05 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
         row.eye_bone = 'root'
         row.role, row.role = 'SKIP', 'EYE'  # existing settings are kept
         self.assertEqual(row.eye_bone, 'root')

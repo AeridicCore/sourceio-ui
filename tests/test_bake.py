@@ -16,8 +16,8 @@ class BakeIrisTest(unittest.TestCase):
     def setUp(self):
         self.s = fixtures.make_eye_scene()
         eye = self.s['eye_l']
-        # The fixture's Displace moves the exported eye off its centre; a real eye
-        # (Loona's lattice) only reshapes it around the centre.
+        # Off-centre eyes are covered by the iris size; keep this one centred so
+        # the colour can be checked at the image centre.
         eye.modifiers['Shift'].strength = 0.0
         eye.data.materials[0] = fixtures.color_material('eyeball_plain', RED)
         self.scene = bpy.context.scene
@@ -35,16 +35,33 @@ class BakeIrisTest(unittest.TestCase):
         for got, want in zip(image.pixels[centre:centre + 3], RED[:3]):
             self.assertAlmostEqual(got, linear_to_srgb(want), delta=2 / 255)
 
+    def test_iris_is_the_view_straight_at_the_eye(self):
+        # Parallax eyes (Loona) depend on the view direction: colour = |view|.
+        material = self.material_row.mat
+        tree = material.node_tree
+        geometry = tree.nodes.new('ShaderNodeNewGeometry')
+        absolute = tree.nodes.new('ShaderNodeVectorMath')
+        absolute.operation = 'ABSOLUTE'
+        tree.links.new(geometry.outputs['Incoming'], absolute.inputs[0])
+        tree.links.new(absolute.outputs['Vector'], fixtures.principled(material).inputs['Base Color'])
+        image = bake_iris(self.scene, self.row, resolution=64)
+        for x in (32, 20):  # centre, and off-centre where the sphere is turned away
+            pixel = image.pixels[(32 * 64 + x) * 4:(32 * 64 + x) * 4 + 3]
+            for got, want in zip(pixel, (0.0, 1.0, 0.0)):
+                self.assertAlmostEqual(got, want, delta=3 / 255)
+
     def test_leaves_scene_untouched(self):
         eye, rig = self.s['eye_l'], self.s['rig']
         rig.data.pose_position = 'POSE'
         engine = self.scene.render.engine
         before = (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.materials),
+                  len(bpy.data.scenes), len(bpy.data.cameras), len(bpy.data.worlds),
                   [uv.name for uv in eye.data.uv_layers],
                   len(eye.data.materials[0].node_tree.nodes))
         bpy.context.view_layer.objects.active = self.s['body']
         bake_iris(self.scene, self.row, resolution=16)
         after = (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.materials),
+                 len(bpy.data.scenes), len(bpy.data.cameras), len(bpy.data.worlds),
                  [uv.name for uv in eye.data.uv_layers],
                  len(eye.data.materials[0].node_tree.nodes))
         self.assertEqual(before, after)
