@@ -1,0 +1,96 @@
+# SourceIO Character Builder
+
+A Blender 5.2 extension that sets up [SourceIO](https://github.com/REDxEYE/SourceIO)'s
+Source 1 export nodes for a rigged character, so it can be compiled for
+Source Filmmaker without wiring the node graph by hand.
+
+You scan the scene, check the results in a few plain lists, and press
+**Build nodes**. The add-on writes a complete SourceIO "model definition" tree:
+model entries, bodygroups, one VMT per material with its VTFs, and a flex rule
+graph built from the shape keys. SourceIO's own Preview / Export / Compile then
+do the rest.
+
+## Requirements
+
+- Blender 5.2 or newer.
+- SourceIO with muted-shape-key support (commit `44e2cf0`, 2026-11-25, or
+  newer), installed and enabled. The Build panel warns if it is too old.
+
+## Install
+
+Blender → *Edit → Preferences → Get Extensions → ⌄ → Install from Disk…* and
+pick a zip of this folder. For development, link the folder into
+`%APPDATA%/Blender Foundation/Blender/5.2/extensions/user_default/` and
+enable it in the preferences.
+
+## Using it
+
+Open the **SFM Export** tab in the 3D Viewport sidebar (N).
+
+1. **Character**: pick the rig (detected automatically), set the model
+   path (`models/.../name.mdl`), the material folder under `materials/`, the
+   content root (receives QC and meshes) and the game root (the folder with
+   `gameinfo.txt`). Scale defaults to 39.37 (Blender metres to SFM units).
+   *Compiler* picks SourceIO's backend; *Custom command* takes a command such
+   as `"C:/…/SourceFilmmaker/game/bin/studiomdl.exe" -nop4 -game {game} {qc}`
+   and *Blender Source Tools* the folder containing `studiomdl.exe`.
+   Press **Scan scene**.
+   bodygroup mesh (it becomes an alternative in that mesh's bodygroup, e.g.
+   panties as an alternative to pants). *QC name* is the name written to the
+   QC and the mesh file name.
+3. **Materials**: the VMT shader per material. The base texture and normal
+   map are read from the material's Principled BSDF. A material with no
+   texture gets a 32×32 texture of its base colour. VMTs and VTFs are named
+   after the material: `<material>.vmt`, `<material>.vtf`, `<material>_n.vtf`.
+   A warning icon means the material mixes several images or adjusts
+   colours, so only the first image is exported.
+4. **Flexes**: how many sliders and flex controllers the model will have.
+   Muting a shape key is how you leave a flex out: a name muted on any mesh
+   is left out on every mesh (Build mutes the other copies too; Ctrl+Z
+   undoes it). Keys named like `=== Section ===` are dividers and are always
+   left out. Keep it at 128 flex controllers or fewer (a stereo controller
+   counts as two): SFM's studiomdl crashes at 129, and so does HLMV.
+
+   Known issue: SourceIO's *Built-in studiomdl* currently fails on large
+   flex heads (`FixedVector: capacity exceeded`, e.g. the ReVAmped Loona
+   head) that SFM's own studiomdl compiles. Use *Custom command* with SFM's
+   `studiomdl.exe` for those.
+5. **Build**: **Build nodes** creates (or replaces) the generated node tree.
+   Then **Preview**, **Export** or **Compile** run SourceIO on it.
+
+Rescanning keeps your choices for meshes and materials that still exist.
+Rebuilding replaces the generated tree, so make changes in the panel, not in
+the nodes.
+
+## Shape-key naming
+
+| Shape keys | Becomes |
+|---|---|
+| `Smile` | controller `Smile` |
+| `Smile.L`, `Smile.R` | one stereo controller `Smile` |
+| `EyesAngry_EyesSad` (both parts are shape keys) | corrective driven by `EyesAngry × EyesSad`, no controller of its own |
+| `A.L_B.L` / `A.R_B.R`, `A_B.L` / `A_B.R` | stereo corrective: each side driven by its half of `A × B` |
+| Same name on several meshes | one controller driving all of them |
+| `Key 1` (not a valid controller name) | controller `Key_1` (listed under *Renamed*) |
+
+## Not done yet
+
+- Eyes (`eyeball`), `$proceduralbones`, jigglebones, attachments, hitboxes,
+  skins, LODs and bone renames. Add them in the node tree with SourceIO's own
+  nodes after building (they are replaced on the next Build).
+
+## Tests
+
+Run inside headless Blender against a *copy* of SourceIO:
+
+```bash
+blender -b --factory-startup --python-exit-code 1 --python tests/run.py -- SANDBOX [test_flex_plan*]
+```
+
+`SANDBOX` is a folder containing a `SourceIO` package. `tests/smoke_loona.py`
+builds and compiles the ReVAmped Loona file end to end (run it on a copy of
+the .blend).
+
+## License
+
+MIT, like SourceIO.
