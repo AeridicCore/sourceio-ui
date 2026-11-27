@@ -1,0 +1,262 @@
+"""Scan rows → a complete SourceIO "model definition" node tree.
+
+The generated tree belongs to the add-on: every Build replaces it, so the
+panel, not the nodes, is where the user edits the setup.
+"""
+
+import sys
+from importlib import import_module
+
+import bpy
+
+from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, StereoRule,
+                        plan_flex)
+from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
+from .properties import SHADER_NODE
+from .scan import mesh_shapes
+
+TREE_TYPE = 'sourceio.model_definition'
+TREE_PREFIX = 'SFM character - '
+OUTPUT_NODE_NAME = 'SFM character output'
+SOLID_SIZE = 32
+#: Custom property marking images this add-on generated (safe to delete).
+IMAGE_TAG = 'sio_character'
+
+
+def sourceio_available() -> bool:
+    """SourceIO's export nodes are registered."""
+    return bpy.types.Node.bl_rna_get_subclass_py('SourceIOPropModelNode') is not None
+
+
+def sourceio_skips_muted() -> bool:
+    """The installed SourceIO leaves muted shape keys out of the DMX.
+
+    Feature probe for SourceIO commit 44e2cf0 (``export_shape_keys``).
+    """
+    suffix = '.blender_bindings.source1.model_export.dmx_capture'
+    module = next((m for name, m in sys.modules.items() if name.endswith(suffix)), None)
+    if module is None:
+        try:
+            module = import_module('SourceIO' + suffix)
+        except ImportError:
+            return False
+    return hasattr(module, 'export_shape_keys')
+
+
+def linear_to_srgb(value: float) -> float:
+    """Scene-linear colour channel → sRGB-encoded, as 8-bit textures store it."""
+    if value <= 0.0031308:
+        return max(value, 0.0) * 12.92
+    return min(1.055 * value ** (1 / 2.4) - 0.055, 1.0)
+
+
+def _link_in_order(tree, sources, target):
+    """Link ``sources`` to multi-input ``target`` so they read top to bottom.
+
+    SourceIO reads multi-inputs newest link first, so link in reverse.
+    """
+    for socket in reversed(sources):
+        tree.links.new(socket, target)
+
+
+def _node(tree, bl_idname, location, **props):
+    node = tree.nodes.new(bl_idname)
+    node.location = location
+    for name, value in props.items():
+        setattr(node, name, value)
+    return node
+
+
+def _solid_image(material_row):
+    """32×32 packed image filled with the row's base colour."""
+    name = f'{material_row.mat.name}_solid'
+    image = bpy.data.images.new(name, SOLID_SIZE, SOLID_SIZE, alpha=True)
+    image[IMAGE_TAG] = True
+    r, g, b, a = material_row.base_color
+    pixel = [linear_to_srgb(r), linear_to_srgb(g), linear_to_srgb(b), a]
+    image.pixels.foreach_set(pixel * (SOLID_SIZE * SOLID_SIZE))
+    image.pack()  # generated pixels are lost on reload unless packed
+    return image
+
+
+def _remove_previous(settings):
+    tree = settings.tree
+    if tree is not None:
+        inner = [node.node_tree for node in tree.nodes
+                 if node.bl_idname == 'SourceIOFlexGroupNode' and node.node_tree]
+        # Outer first: SourceIO re-creates a group's inner tree if it vanishes.
+        bpy.data.node_groups.remove(tree)
+        for group_tree in inner:
+            bpy.data.node_groups.remove(group_tree)
+        settings.tree = None
+    for image in [i for i in bpy.data.images if i.get(IMAGE_TAG) and i.users == 0]:
+        bpy.data.images.remove(image)
+
+
+def _build_material(tree, row, material_dir, y):
+    vmt = _node(tree, SHADER_NODE[row.shader], (900, y),
+                vmt_path=vmt_path(material_dir, row.mat.name))
+    vmt.mat = row.mat
+    base_input = vmt.inputs.get('Base texture') or vmt.inputs.get('Iris texture')
+    source = _node(tree, 'SourceIOImageSourceNode', (300, y),
+                   image=row.base_image or _solid_image(row))
+    vtf = _node(tree, 'SourceIOVTFOutputNode', (600, y),
+                vtf_name=vtf_path(material_dir, row.mat.name))
+    tree.links.new(source.outputs['Texture'], vtf.inputs['Texture'])
+    tree.links.new(vtf.outputs['VTF'], base_input)
+    normal_input = vmt.inputs.get('Normal texture')
+    if row.normal_image is not None and normal_input is not None:
+        source = _node(tree, 'SourceIOImageSourceNode', (0, y - 220),
+                       image=row.normal_image)
+        texture = source.outputs['Texture']
+        if row.flip_green:
+            ops = _node(tree, 'SourceIONormalOpsNode', (300, y - 220), flip_green=True)
+            tree.links.new(texture, ops.inputs['texture'])
+            texture = ops.outputs['texture']
+        vtf = _node(tree, 'SourceIOVTFOutputNode', (600, y - 220),
+                    vtf_name=vtf_path(material_dir, row.mat.name, '_n'), is_normal=True)
+        tree.links.new(texture, vtf.inputs['Texture'])
+        tree.links.new(vtf.outputs['VTF'], normal_input)
+    return vmt
+
+
+def _build_flex(inner, plan, objects):
+    collector = next(n for n in inner.nodes if n.bl_idname == 'SourceIOFlexRulesNode')
+    collector.location = (1300, 0)
+    group_id = collector.group_id
+    controllers = {}
+    for index, controller in enumerate(plan.controllers):
+        node = _node(inner, 'SourceIOFlexControllerNode', (0, -index * 160),
+                     control_name=controller.name, stereo=controller.stereo,
+                     group_id=group_id)
+        inner.links.new(node.outputs['Controller'], collector.inputs['Controllers'])
+        controllers[controller.name] = node.outputs['Value']
+
+    def product(factors, y):
+        value = controllers[factors[0]]
+        for factor in factors[1:]:
+            math = _node(inner, 'SourceIOFlexMathNode', (450, y), operation='MULTIPLY')
+            inner.links.new(value, math.inputs['A'])
+            inner.links.new(controllers[factor], math.inputs['B'])
+            value = math.outputs['Value']
+        return value
+
+    for index, rule in enumerate(plan.rules):
+        y = -index * 200
+        obj = objects[rule.object_name]
+        if isinstance(rule, ShapeRule):
+            node = _node(inner, 'SourceIOFlexShapeRuleNode', (900, y),
+                         obj=obj, shape_name=rule.shape, group_id=group_id)
+            inner.links.new(controllers[rule.controller], node.inputs['Value'])
+        elif isinstance(rule, StereoRule):
+            node = _node(inner, 'SourceIOFlexStereoRuleNode', (900, y), obj=obj,
+                         right_shape=rule.right, left_shape=rule.left,
+                         group_id=group_id)
+            inner.links.new(product(rule.factors, y), node.inputs['Value'])
+        elif isinstance(rule, CorrectiveRule):
+            node = _node(inner, 'SourceIOFlexCorrectiveRuleNode', (900, y),
+                         obj=obj, shape_name=rule.shape, group_id=group_id)
+            _link_in_order(inner, [controllers[d] for d in rule.drivers],
+                           node.inputs['Drivers'])
+        inner.links.new(node.outputs['Rule'], collector.inputs['Rules'])
+
+
+def build_tree(scene):
+    """Replace the scene's generated SourceIO tree; returns the new tree.
+
+    Raises :class:`PlanError` before changing anything if the rows are not
+    consistent.
+    """
+    settings = scene.sio_character
+    rows = [row for row in settings.meshes if row.obj is not None]
+    parts = resolve_parts([MeshRow(r.obj.name, r.entry_name, r.role, r.switch_to)
+                           for r in rows])
+    if not parts.models:
+        raise PlanError('Set at least one mesh to $model')
+    flex = plan_flex(mesh_shapes(rows))
+    exported = [row.obj for row in rows if row.role != 'SKIP']
+    used = list(dict.fromkeys(slot.material for obj in exported
+                              for slot in obj.material_slots if slot.material))
+    material_rows = {row.mat: row for row in settings.materials if row.mat}
+    unscanned = [m.name for m in used if m not in material_rows]
+    if unscanned:
+        raise PlanError(f'Scan again: new materials {", ".join(unscanned)}')
+
+    # Planning succeeded: from here on data is written.
+    objects = {obj.name: obj for obj in exported}
+    for object_name, shape in flex.to_mute:
+        objects[object_name].data.shape_keys.key_blocks[shape].mute = True
+    _remove_previous(settings)
+    tree = bpy.data.node_groups.new(TREE_PREFIX + scene.name, TREE_TYPE)
+    settings.tree = tree
+
+    output = _node(tree, 'SourceIOPropModelNode', (1500, 0),
+                   name=OUTPUT_NODE_NAME, model_path=settings.model_path,
+                   content_root=settings.content_root, game_root=settings.game_root,
+                   model_scale=settings.model_scale, geometry_format='DMX',
+                   compiler_backend=settings.compiler)
+
+    def geometry(row, y):
+        node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],
+                     basename=row.name)
+        node.rig = settings.rig
+        return node.outputs['Geometry']
+
+    y = 0
+    entries = []
+    for row in parts.models:
+        entry = _node(tree, 'SourceIOModelEntryNode', (300, y), entry_name=row.name,
+                      directive='MODEL')
+        tree.links.new(geometry(row, y), entry.inputs['Geometry'])
+        entries.append(entry.outputs['Model'])
+        y -= 250
+    _link_in_order(tree, entries, output.inputs['Models'])
+
+    groups = []
+    for name, choices in parts.bodygroups:
+        group = _node(tree, 'SourceIOPropBodygroupNode', (300, y), bodygroup_name=name)
+        sockets = [geometry(row, y - 200 * index) for index, row in enumerate(choices)]
+        blank = _node(tree, 'SourceIOPropBlankNode', (0, y - 200 * len(choices)))
+        _link_in_order(tree, sockets + [blank.outputs['Blank']], group.inputs['Choices'])
+        groups.append(group.outputs['Bodygroup'])
+        y -= 200 * (len(choices) + 1) + 50
+    _link_in_order(tree, groups, output.inputs['Bodygroups'])
+
+    # Materials in a band below the geometry.
+    vmts = [_build_material(tree, material_rows[material], settings.material_dir,
+                            y - 400 - index * 500).outputs['Material']
+            for index, material in enumerate(used)]
+    _link_in_order(tree, vmts, output.inputs['Materials'])
+
+    if flex.rules:
+        group = _node(tree, 'SourceIOFlexGroupNode', (1200, 300))
+        _build_flex(group.node_tree, flex, objects)
+        # Linked last: the inner graph syncs against the meshes only once.
+        tree.links.new(group.outputs['Flex Rules'], output.inputs['Flex Rules'])
+    return tree
+
+
+class SCB_OT_Build(bpy.types.Operator):
+    """Create (or replace) the SourceIO node tree from the lists above"""
+    bl_idname = 'sio_character.build'
+    bl_label = 'Build nodes'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return sourceio_available()
+
+    def execute(self, context):
+        try:
+            build_tree(context.scene)
+        except PlanError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        rows = context.scene.sio_character.meshes
+        plan = plan_flex(mesh_shapes(rows))
+        self.report({'INFO'}, f'Built: {plan.slider_count} sliders, '
+                              f'{plan.mdl_count} flex controllers')
+        return {'FINISHED'}
+
+
+classes = (SCB_OT_Build,)

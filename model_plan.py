@@ -64,8 +64,9 @@ def resolve_parts(rows: Sequence[MeshRow]) -> Parts:
     bodygroups = tuple((by_key[key].name, tuple(choices))
                        for key, choices in groups.items())
 
+    # Every exported row's name is a QC name or a mesh file name (or both).
     seen: set[str] = set()
-    for name in [row.name for row in models] + [name for name, _ in bodygroups]:
+    for name in [row.name for row in rows if row.role != 'SKIP']:
         if not _NAME.match(name):
             raise PlanError(f'{name!r} is not a valid name: use letters, '
                             'digits, "_", "." and "-", starting with a letter '

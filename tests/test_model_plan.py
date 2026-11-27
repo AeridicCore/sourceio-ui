@@ -56,6 +56,12 @@ class ModelPlanTest(unittest.TestCase):
     def test_invalid_name_rejected(self):
         self._rejects([MeshRow('a', 'my top', 'MODEL', '')], 'my top')
 
+    def test_choice_names_unique(self):
+        # Choice names become mesh file names, so they must be unique too.
+        self._rejects([MeshRow('a', 'pants', 'BODYGROUP', ''),
+                       MeshRow('b', 'top', 'BODYGROUP', 'a'),
+                       MeshRow('c', 'top', 'BODYGROUP', '')], 'top')
+
     def test_default_entry_name(self):
         self.assertEqual(default_entry_name('ReVAmped_shirt_loona'), 'shirt_loona')
         self.assertEqual(default_entry_name('ReVAmped_head_Loona.001'), 'head_loona')
