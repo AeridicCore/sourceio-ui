@@ -8,6 +8,7 @@ from contextlib import contextmanager
 
 import bpy
 
+from .eyes import eye_centre, eye_side, eyes_attachment
 from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
@@ -110,31 +111,60 @@ def _remove_previous(settings):
         bpy.data.images.remove(image)
 
 
+def _texture_chain(tree, image, vtf_name, target, y, flip_green=False, is_normal=False):
+    """Image → (flip green) → VTF output → the ``target`` VMT input."""
+    texture = _node(tree, 'SourceIOImageSourceNode', (0, y), image=image).outputs['Texture']
+    if flip_green:
+        ops = _node(tree, 'SourceIONormalOpsNode', (300, y), flip_green=True)
+        tree.links.new(texture, ops.inputs['texture'])
+        texture = ops.outputs['texture']
+    vtf = _node(tree, 'SourceIOVTFOutputNode', (600, y), vtf_name=vtf_name, is_normal=is_normal)
+    tree.links.new(texture, vtf.inputs['Texture'])
+    tree.links.new(vtf.outputs['VTF'], target)
+
+
 def _build_material(tree, row, material_dir, y):
-    vmt = _node(tree, SHADER_NODE[row.shader], (900, y),
-                vmt_path=vmt_path(material_dir, row.mat.name))
+    name = row.mat.name
+    vmt = _node(tree, SHADER_NODE[row.shader], (900, y), vmt_path=vmt_path(material_dir, name))
     vmt.mat = row.mat
     base_input = vmt.inputs.get('Base texture') or vmt.inputs.get('Iris texture')
-    source = _node(tree, 'SourceIOImageSourceNode', (300, y),
-                   image=row.base_image or _solid_image(row))
-    vtf = _node(tree, 'SourceIOVTFOutputNode', (600, y),
-                vtf_name=vtf_path(material_dir, row.mat.name))
-    tree.links.new(source.outputs['Texture'], vtf.inputs['Texture'])
-    tree.links.new(vtf.outputs['VTF'], base_input)
+    _texture_chain(tree, row.base_image or _solid_image(row), vtf_path(material_dir, name),
+                   base_input, y)
     normal_input = vmt.inputs.get('Normal texture')
     if row.normal_image is not None and normal_input is not None:
-        source = _node(tree, 'SourceIOImageSourceNode', (0, y - 220),
-                       image=row.normal_image)
-        texture = source.outputs['Texture']
-        if row.flip_green:
-            ops = _node(tree, 'SourceIONormalOpsNode', (300, y - 220), flip_green=True)
-            tree.links.new(texture, ops.inputs['texture'])
-            texture = ops.outputs['texture']
-        vtf = _node(tree, 'SourceIOVTFOutputNode', (600, y - 220),
-                    vtf_name=vtf_path(material_dir, row.mat.name, '_n'), is_normal=True)
-        tree.links.new(texture, vtf.inputs['Texture'])
-        tree.links.new(vtf.outputs['VTF'], normal_input)
+        _texture_chain(tree, row.normal_image, vtf_path(material_dir, name, '_n'),
+                       normal_input, y - 220, flip_green=row.flip_green, is_normal=True)
+    if row.shader == 'EYES':
+        _texture_chain(tree, row.iris_image, vtf_path(material_dir, name, '_iris'),
+                       vmt.inputs['Iris texture'], y - 220)
     return vmt
+
+
+def _plan_eyes(rows, material_rows, rig):
+    """``(row, material, centre, side)`` per Eye row; raises :class:`PlanError`."""
+    eyes, sides = [], {}
+    for row in rows:
+        if row.role != 'EYE':
+            continue
+        obj = row.obj
+        material = next((slot.material for slot in obj.material_slots if slot.material), None)
+        if material is None:
+            raise PlanError(f'{obj.name}: an eye needs a material')
+        material_row = material_rows[material]
+        if material_row.shader not in ('EYES', 'EYEREFRACT'):
+            raise PlanError(f'{obj.name}: set material {material.name} to Eyes')
+        if material_row.shader == 'EYES' and material_row.iris_image is None:
+            raise PlanError(f'{obj.name}: no iris texture for {material.name}; pick one or '
+                            'press Bake from material in the Eyes panel')
+        if rig is None or row.eye_bone not in rig.data.bones:
+            raise PlanError(f'{obj.name}: bone {row.eye_bone!r} is not in the rig')
+        centre = eye_centre(obj)
+        side = eye_side(obj, centre)
+        if side in sides:
+            raise PlanError(f'{sides[side]} and {obj.name} are both the {side}')
+        sides[side] = obj.name
+        eyes.append((row, material, centre, side))
+    return eyes
 
 
 def _build_flex(inner, plan, objects):
@@ -208,6 +238,7 @@ def build_tree(scene):
     unscanned = [m.name for m in used if m not in material_rows]
     if unscanned:
         raise PlanError(f'Scan again: new materials {", ".join(unscanned)}')
+    eyes = _plan_eyes(rows, material_rows, settings.rig)
 
     # Planning succeeded: from here on data is written.
     objects = {obj.name: obj for obj in exported}
@@ -220,6 +251,17 @@ def build_tree(scene):
     output = _node(tree, 'SourceIOPropModelNode', (1500, 0),
                    name=OUTPUT_NODE_NAME, geometry_format='DMX')
     apply_output_settings(output, settings)
+    if settings.eyes_attachment and len(eyes) == 2:
+        bone = eyes[0][0].eye_bone
+        centres = [centre for _, _, centre, _ in eyes]
+        position, rotation = eyes_attachment(settings.rig, bone, centres)
+        attachment = _node(tree, 'SourceIOPropAttachmentNode', (1200, -300),
+                           attachment_name='eyes', bone=bone, position=position,
+                           rotation=rotation)
+        attachment.armature = settings.rig
+        tree.links.new(attachment.outputs['Attachment'], output.inputs['Attachments'])
+        output.use_eye_position = True
+        output.eye_position = (centres[0] + centres[1]) / 2
 
     def geometry(row, y):
         node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],
@@ -235,6 +277,20 @@ def build_tree(scene):
         tree.links.new(geometry(row, y), entry.inputs['Geometry'])
         entries.append(entry.outputs['Model'])
         y -= 250
+    for row, material, centre, side in eyes:
+        entry = _node(tree, 'SourceIOModelEntryNode', (300, y), entry_name=row.entry_name,
+                      directive='MODEL')
+        tree.links.new(geometry(MeshRow(row.obj.name, row.entry_name, 'EYE', ''), y),
+                       entry.inputs['Geometry'])
+        eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
+                        bone=row.eye_bone, position=centre, diameter=row.eye_diameter,
+                        z_angle=row.iris_angle,
+                        # The one eyeball number SourceIO writes unscaled.
+                        pupil_scale=row.iris_size * settings.model_scale)
+        eyeball.armature, eyeball.material = settings.rig, material
+        tree.links.new(eyeball.outputs['Eyeball'], entry.inputs['Eyeballs'])
+        entries.append(entry.outputs['Model'])
+        y -= 400
     _link_in_order(tree, entries, output.inputs['Models'])
 
     groups = []

@@ -12,6 +12,7 @@ from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, p
 from SourceIO.library.utils import datamodel_v2
 from sourceio_character_builder.build import OUTPUT_NODE_NAME, build_tree, linear_to_srgb
 from sourceio_character_builder.flex_plan import PlanError, plan_flex
+from sourceio_character_builder.eyes import eyes_attachment
 from sourceio_character_builder.model_plan import vmt_path
 from sourceio_character_builder.scan import mesh_shapes, scan_scene
 from sourceio_character_builder.tests import fixtures
@@ -158,6 +159,108 @@ class BuildTest(unittest.TestCase):
         # 101 head shapes, BodyCurvy on body and shirt, 2 one-sided correctives.
         self.assertEqual(len(nodes_of(inner, 'SourceIOFlexShapeRuleNode')), 105)
         plan_model(tree.nodes[OUTPUT_NODE_NAME])
+
+
+NUMBER = r'(-?[\d.]+(?:e-?\d+)?)'
+EYEBALL = re.compile(r'eyeball "(\w+)" "([^"]+)" ' + ' '.join([NUMBER] * 3)
+                     + r' "([^"]+)" ' + NUMBER + ' ' + NUMBER + r' "iris_unused" ' + NUMBER)
+SCALE = 39.37
+
+
+class EyeBuildTest(unittest.TestCase):
+    def setUp(self):
+        self.s = fixtures.make_eye_scene()
+        self.scene = bpy.context.scene
+        scan_scene(self.scene)
+        settings = self.settings = self.scene.sio_character
+        settings.model_path = 'models/test/char.mdl'
+        settings.material_dir = 'models/test'
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / 'game').mkdir()
+        (root / 'game' / 'gameinfo.txt').write_text('')
+        settings.content_root = str(root / 'content')
+        settings.game_root = str(root / 'game')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def row(self, obj):
+        return next(r for r in self.settings.meshes if r.obj == obj)
+
+    def material_row(self, name):
+        return next(r for r in self.settings.materials if r.mat.name == name)
+
+    def qc(self):
+        return plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
+
+    def assert_close(self, got, want, places=3):
+        for a, b in zip(got, want):
+            self.assertAlmostEqual(float(a), b, places=places)
+
+    def test_eyeball_lines_are_scaled(self):
+        eyes = {m[0]: m for m in EYEBALL.findall(self.qc())}
+        self.assertEqual(set(eyes), {'lefteye', 'righteye'})
+        name, bone, x, y, z, material, diameter, angle, iris = eyes['lefteye']
+        self.assertEqual(bone, 'DEF-head')
+        self.assertIn('eyeball_l', material)
+        self.assert_close((x, y, z), fixtures.EYE_CENTRES['L'] * SCALE)
+        diameter_bu = 2 * fixtures.EYE_RADIUS
+        self.assert_close((diameter, angle, iris), (diameter_bu * SCALE, 0.0, diameter_bu * SCALE))
+
+    def test_eyes_attachment_and_eyeposition(self):
+        qc = self.qc()
+        centres = list(fixtures.EYE_CENTRES.values())
+        position, _ = eyes_attachment(self.s['rig'], 'DEF-head', centres)
+        match = re.search(r'\$attachment "eyes" "DEF-head" ' + ' '.join([NUMBER] * 3), qc)
+        self.assertIsNotNone(match, qc)
+        self.assert_close(match.groups(), [c * SCALE for c in position])
+        match = re.search(r'\$eyeposition ' + ' '.join([NUMBER] * 3), qc)
+        self.assertIsNotNone(match, qc)
+        self.assert_close(match.groups(), (sum(centres, centres[0] * 0) / 2) * SCALE)
+
+    def test_no_attachment_with_one_eye_or_when_off(self):
+        self.row(self.s['eye_r']).role = 'SKIP'
+        qc = self.qc()
+        self.assertEqual([m[0] for m in EYEBALL.findall(qc)], ['lefteye'])
+        self.assertNotIn('$attachment "eyes"', qc)
+        self.assertNotIn('$eyeposition', qc)
+        self.row(self.s['eye_r']).role = 'EYE'
+        self.settings.eyes_attachment = False
+        self.assertNotIn('$attachment "eyes"', self.qc())
+
+    def test_eyes_vmt_textures(self):
+        tree = build_tree(self.scene)
+        vmt = next(n for n in nodes_of(tree, 'SourceIOEyesVMTNode') if n.mat.name == 'eyeball_l')
+        base = vmt.inputs['Base texture'].links[0].from_node
+        self.assertEqual(base.vtf_name, 'models/test/eyeball_l.vtf')
+        solid = base.inputs['Texture'].links[0].from_node.image
+        self.assertEqual((tuple(solid.size), tuple(solid.pixels[:4])), ((32, 32), (1.0, 1.0, 1.0, 1.0)))
+        iris = vmt.inputs['Iris texture'].links[0].from_node
+        self.assertEqual(iris.vtf_name, 'models/test/eyeball_l_iris.vtf')
+        self.assertEqual(iris.inputs['Texture'].links[0].from_node.image.name, 'pupil_l.png')
+
+    def _refuses(self, needle):
+        with self.assertRaises(PlanError) as ctx:
+            build_tree(self.scene)
+        self.assertIn(needle, str(ctx.exception))
+        self.assertFalse(bpy.data.node_groups)
+
+    def test_refuses_eye_without_iris(self):
+        self.material_row('eyeball_l').iris_image = None
+        self._refuses('Eye.L')
+
+    def test_refuses_eye_material_not_eyes(self):
+        self.material_row('eyeball_l').shader = 'VERTEXLIT'
+        self._refuses('eyeball_l')
+
+    def test_refuses_missing_bone(self):
+        self.row(self.s['eye_l']).eye_bone = 'nope'
+        self._refuses('nope')
+
+    def test_refuses_two_eyes_on_one_side(self):
+        self.s['eye_r'].name = 'Eye.L.001'
+        self._refuses('lefteye')
 
 
 if __name__ == '__main__':
