@@ -6,9 +6,11 @@ with Blender +Z up. See ``docs/superpowers/specs/2026-11-27-eyes-design.md``.
 """
 
 import re
+from contextlib import contextmanager
 from statistics import median
 
 import bmesh
+import bpy
 from mathutils import Matrix, Vector
 
 from .sourceio_api import sourceio_module
@@ -90,3 +92,140 @@ def eyes_attachment(rig, bone, centres):
     location, rotation, _ = local.decompose()
     angles = rotation.to_euler('XYZ')
     return tuple(location), (angles.y, angles.z, angles.x)
+
+
+def _emit_base_colour(material):
+    """Rewire ``material`` (a temporary copy) to emit its Principled Base Color.
+
+    Exact base colour, unlike the Diffuse Color pass, which leaves out what the
+    specular layer reflects. Returns ``False`` when there is no Principled BSDF.
+    """
+    tree = material.node_tree
+    output = next((n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output),
+                  None)
+    principled = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if output is None or principled is None:
+        return False
+    base = principled.inputs['Base Color']
+    emission = tree.nodes.new('ShaderNodeEmission')
+    if base.is_linked:
+        tree.links.new(base.links[0].from_socket, emission.inputs['Color'])
+    else:
+        emission.inputs['Color'].default_value = base.default_value
+    tree.links.new(emission.outputs['Emission'], output.inputs['Surface'])
+    return True
+
+
+@contextmanager
+def _bake_state(scene, rig):
+    """Restore mode, selection, render settings and the rig's pose position."""
+    view_layer = bpy.context.view_layer
+    active = view_layer.objects.active
+    mode = active.mode if active is not None else 'OBJECT'
+    selected = [obj for obj in view_layer.objects if obj.select_get()]
+    render = (scene.render.engine, scene.cycles.device, scene.cycles.samples)
+    pose = rig.data.pose_position if rig is not None else None
+    if mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    try:
+        yield
+    finally:
+        scene.render.engine, scene.cycles.device, scene.cycles.samples = render
+        if rig is not None:
+            rig.data.pose_position = pose
+        for obj in view_layer.objects:
+            obj.select_set(obj in selected)
+        view_layer.objects.active = active
+        if mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode=mode)
+
+
+def bake_iris(scene, row, resolution=512):
+    """Bake the eye material's colour as the ``$iris`` front view; returns the image.
+
+    Works on temporary copies (the eye with its modifiers applied at rest pose,
+    and its material), so the user's mesh and material are not changed. The
+    packed image ``<material>_iris`` becomes the material row's iris texture.
+    """
+    obj, settings = row.obj, scene.sio_character
+    material = next(slot.material for slot in obj.material_slots if slot.material)
+    centre = eye_centre(obj)  # before leaving Edit Mode: uses the live selection
+    size = row.iris_size or row.eye_diameter
+    name = f'{material.name}_iris'
+    image = bpy.data.images.get(name)
+    if image is None:
+        image = bpy.data.images.new(name, resolution, resolution)
+    elif tuple(image.size) != (resolution, resolution):
+        image.scale(resolution, resolution)
+    with _bake_state(scene, settings.rig):
+        if settings.rig is not None:
+            settings.rig.data.pose_position = 'REST'
+        bpy.context.view_layer.update()
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph))
+        temp_material = material.copy()
+        temp = bpy.data.objects.new('sio_iris_bake', mesh)
+        try:
+            mesh.materials.clear()
+            mesh.materials.append(temp_material)
+            for polygon in mesh.polygons:
+                polygon.material_index = 0
+            scene.collection.objects.link(temp)
+            world = _rest_world(obj)
+            temp.matrix_world = world
+            uv = mesh.uv_layers.new(name='sio_iris')
+            mesh.uv_layers.active = uv  # bake target; the material keeps its render UVs
+            for loop in mesh.loops:
+                uv.data[loop.index].uv = front_uv(world @ mesh.vertices[loop.vertex_index].co,
+                                                  centre, size)
+            target = temp_material.node_tree.nodes.new('ShaderNodeTexImage')
+            target.image = image
+            temp_material.node_tree.nodes.active = target
+            for other in bpy.context.view_layer.objects:
+                other.select_set(other is temp)
+            bpy.context.view_layer.objects.active = temp
+            scene.render.engine = 'CYCLES'
+            scene.cycles.device, scene.cycles.samples = 'CPU', 4  # no eGPU dependency
+            if _emit_base_colour(temp_material):
+                bpy.ops.object.bake(type='EMIT', margin=16, use_clear=True,
+                                    target='IMAGE_TEXTURES')
+            else:
+                bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=16,
+                                    use_clear=True, target='IMAGE_TEXTURES')
+        finally:
+            bpy.data.objects.remove(temp)
+            bpy.data.meshes.remove(mesh)
+            bpy.data.materials.remove(temp_material)
+    image.pack()
+    material_row = next(r for r in settings.materials if r.mat == material)
+    material_row.iris_image = image
+    return image
+
+
+class SCB_OT_BakeIris(bpy.types.Operator):
+    """Bake the eye material's colour into an iris texture (saves the file first)"""
+    bl_idname = 'sio_character.bake_iris'
+    bl_label = 'Bake from material'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    object_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        row = next((r for r in settings.meshes
+                    if r.obj is not None and r.obj.name == self.object_name), None)
+        if row is None or not any(slot.material for slot in row.obj.material_slots):
+            self.report({'ERROR'}, f'{self.object_name}: no eye mesh with a material')
+            return {'CANCELLED'}
+        if bpy.data.filepath:
+            bpy.ops.wm.save_mainfile()  # baking runs Cycles: keep the work safe
+        try:
+            image = bake_iris(context.scene, row)
+        except RuntimeError as exc:
+            self.report({'ERROR'}, f'Bake failed: {exc}')
+            return {'CANCELLED'}
+        self.report({'INFO'}, f'Baked {image.name}')
+        return {'FINISHED'}
+
+
+classes = (SCB_OT_BakeIris,)
