@@ -1,6 +1,11 @@
 """Synthetic character scene shared by the bpy tests."""
 
+import bmesh
 import bpy
+from mathutils import Vector
+
+EYE_CENTRES = {'L': Vector((0.03, -0.04, 1.62)), 'R': Vector((-0.03, -0.04, 1.62))}
+EYE_RADIUS = 0.012
 
 
 def _image(name, rgba=(0.5, 0.5, 0.5, 1.0)):
@@ -100,4 +105,56 @@ def make_scene():
         'widget': add_mesh('WGT-x', None),
         'materials': {m.name: m for m in (body_mat, head_mat, lashes, eye_mat,
                                           shirt_mat)},
+    }
+
+
+def _rig_with_eye_bones():
+    arm = bpy.data.armatures.new('rig')
+    rig = bpy.data.objects.new('rig', arm)
+    bpy.context.scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    root = arm.edit_bones.new('root')
+    root.tail = (0, 0, 0.2)
+    head = arm.edit_bones.new('DEF-head')
+    head.head, head.tail, head.parent = (0, 0, 1.5), (0, 0, 1.8), root
+    for side, centre in EYE_CENTRES.items():
+        eye = arm.edit_bones.new(f'DEF-eye.{side}')
+        eye.head, eye.tail, eye.parent = centre, centre + Vector((0, -0.04, 0)), head
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return rig
+
+
+def add_eye(side, rig, material, name=None):
+    """Icosphere eye at ``EYE_CENTRES[side]``, weighted to ``DEF-eye.<side>``,
+    with an X Displace modifier so the evaluated mesh sits elsewhere."""
+    mesh = bpy.data.meshes.new(name or f'Eye.{side}')
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=EYE_RADIUS)
+    bmesh.ops.translate(bm, verts=bm.verts, vec=EYE_CENTRES[side])
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name or f'Eye.{side}', mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    mesh.materials.append(material)
+    obj.parent = rig
+    obj.modifiers.new('Armature', 'ARMATURE').object = rig
+    group = obj.vertex_groups.new(name=f'DEF-eye.{side}')
+    group.add(list(range(len(mesh.vertices))), 1.0, 'REPLACE')
+    displace = obj.modifiers.new('Shift', 'DISPLACE')
+    displace.direction, displace.strength = 'X', 0.2
+    for vertex in mesh.vertices:
+        vertex.select = True
+    return obj
+
+
+def make_eye_scene():
+    """Rig ``root → DEF-head → DEF-eye.L/.R``, a body and two textured eyes."""
+    bpy.ops.wm.read_homefile(use_empty=True)
+    rig = _rig_with_eye_bones()
+    body = add_mesh('ReVAmped_body_x', rig, [image_material('body_female')])
+    return {
+        'rig': rig, 'body': body,
+        'eye_l': add_eye('L', rig, image_material('eyeball_l', _image('pupil_l.png'))),
+        'eye_r': add_eye('R', rig, image_material('eyeball_r', _image('pupil_r.png'))),
     }

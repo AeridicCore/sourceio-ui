@@ -4,9 +4,7 @@ The generated tree belongs to the add-on: every Build replaces it, so the
 panel, not the nodes, is where the user edits the setup.
 """
 
-import sys
 from contextlib import contextmanager
-from importlib import import_module
 
 import bpy
 
@@ -15,6 +13,7 @@ from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
 from .properties import SHADER_NODE
 from .scan import mesh_shapes
+from .sourceio_api import sourceio_module
 
 TREE_TYPE = 'sourceio.model_definition'
 TREE_PREFIX = 'SFM character - '
@@ -29,24 +28,12 @@ def sourceio_available() -> bool:
     return bpy.types.Node.bl_rna_get_subclass_py('SourceIOPropModelNode') is not None
 
 
-def _sourceio_module(path):
-    """A SourceIO submodule, whatever package name SourceIO is installed as."""
-    suffix = '.blender_bindings.' + path
-    module = next((m for name, m in sys.modules.items() if name.endswith(suffix)), None)
-    if module is None:
-        try:
-            module = import_module('SourceIO' + suffix)
-        except ImportError:
-            return None
-    return module
-
-
 def sourceio_skips_muted() -> bool:
     """The installed SourceIO leaves muted shape keys out of the DMX.
 
     Feature probe for SourceIO commit 44e2cf0 (``export_shape_keys``).
     """
-    module = _sourceio_module('source1.model_export.dmx_capture')
+    module = sourceio_module('source1.model_export.dmx_capture')
     return module is not None and hasattr(module, 'export_shape_keys')
 
 
@@ -60,7 +47,7 @@ def _flex_sync_paused(tree):
     shortcut: private SourceIO set, upgrade to a public context manager once
     SourceIO offers one; without the set the build is only slower.
     """
-    flex_graph = _sourceio_module('ui.export_nodes.flex_graph')
+    flex_graph = sourceio_module('ui.export_nodes.flex_graph')
     paused = getattr(flex_graph, '_syncing', None)
     if not isinstance(paused, set):
         yield
