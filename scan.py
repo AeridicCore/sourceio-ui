@@ -5,7 +5,6 @@ from collections import Counter
 
 import bpy
 
-from .eyes import eye_bone, eye_centre, eye_diameter
 from .flex_plan import MeshShapes
 from .model_plan import default_entry_name
 
@@ -165,10 +164,6 @@ def scan_scene(scene):
             row = settings.meshes.add()
             row.obj, row.role = obj, roles[obj]
             row.entry_name = default_entry_name(obj.name)
-            if row.role == 'EYE':
-                row.eye_bone = eye_bone(obj, rig)
-                row.eye_diameter = eye_diameter(obj, eye_centre(obj))
-                row.iris_size = row.eye_diameter
 
     materials = list(dict.fromkeys(slot.material for obj in objects
                                    for slot in obj.material_slots if slot.material))
@@ -181,13 +176,9 @@ def scan_scene(scene):
             continue
         row = settings.materials.add()
         row.mat = material
-        row.shader = _default_shader(material)
         row.base_image, row.base_color, row.needs_check = trace_base(material)
         row.normal_image, row.flip_green = trace_normal(material)
-        if row.shader == 'EYES':
-            # Eyes: the material's picture is the iris; the eyeball is plain white.
-            row.iris_image, row.base_image = row.base_image, None
-            row.base_color, row.needs_check = (1.0, 1.0, 1.0, 1.0), False
+        row.shader = _default_shader(material)  # after tracing: Eyes moves the image to iris
 
 
 def mesh_shapes(rows):

@@ -7,7 +7,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 from sourceio_character_builder.eyes import (
-    eye_bone, eye_centre, eye_diameter, eye_side, eyes_attachment, front_uv)
+    eye_bone, eye_centre, eye_diameter, eye_side, eyes_attachment, front_uv, iris_coverage)
 from sourceio_character_builder.tests import fixtures
 
 CENTRE_L = fixtures.EYE_CENTRES['L']
@@ -61,6 +61,17 @@ class EyeGeometryTest(unittest.TestCase):
     def test_diameter(self):
         self.assertAlmostEqual(eye_diameter(self.eye, eye_centre(self.eye)),
                                2 * fixtures.EYE_RADIUS, places=5)
+
+    def test_iris_coverage_holds_the_exported_eye(self):
+        # The exported eye (Displace: +0.1 X) must land inside the iris picture.
+        centre = eye_centre(self.eye)
+        size = iris_coverage(self.eye, centre, self.s['rig'])
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        mesh = self.eye.evaluated_get(depsgraph).to_mesh()
+        uvs = [front_uv(self.eye.matrix_world @ v.co, centre, size) for v in mesh.vertices]
+        self.eye.evaluated_get(depsgraph).to_mesh_clear()
+        self.assertTrue(all(0.0 <= c <= 1.0 for uv in uvs for c in uv))
+        self.assertAlmostEqual(size, 2 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
 
     def test_bone_is_eye_bone_parent(self):
         self.assertEqual(eye_bone(self.eye, self.s['rig']), 'DEF-head')

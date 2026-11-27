@@ -117,22 +117,49 @@ def _emit_base_colour(material):
 
 
 @contextmanager
-def _bake_state(scene, rig):
-    """Restore mode, selection, render settings and the rig's pose position."""
+def _rest_pose(rig):
+    """Evaluate the scene with ``rig`` in its rest pose, as SourceIO exports it."""
+    pose = rig.data.pose_position if rig is not None else 'REST'
+    if pose != 'REST':
+        rig.data.pose_position = 'REST'
+        bpy.context.view_layer.update()
+    try:
+        yield
+    finally:
+        if pose != 'REST':
+            rig.data.pose_position = pose
+            bpy.context.view_layer.update()
+
+
+def iris_coverage(obj, centre, rig) -> float:
+    """Iris size holding the whole exported eye: twice its furthest reach from
+    ``centre`` across the front. Modifiers (e.g. a lattice) may shift the visible
+    eye off its pivot, so the exported shape is measured, not the original mesh."""
+    world = _rest_world(obj)
+    with _rest_pose(rig):
+        evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = evaluated.to_mesh()
+        try:
+            offsets = [world @ vertex.co - centre for vertex in mesh.vertices]
+        finally:
+            evaluated.to_mesh_clear()
+    return 2 * max(max(abs(d.dot(_LEFT_AXIS)), abs(d.dot(_UP))) for d in offsets)
+
+
+@contextmanager
+def _bake_state(scene):
+    """Restore mode, selection and render settings."""
     view_layer = bpy.context.view_layer
     active = view_layer.objects.active
     mode = active.mode if active is not None else 'OBJECT'
     selected = [obj for obj in view_layer.objects if obj.select_get()]
     render = (scene.render.engine, scene.cycles.device, scene.cycles.samples)
-    pose = rig.data.pose_position if rig is not None else None
     if mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     try:
         yield
     finally:
         scene.render.engine, scene.cycles.device, scene.cycles.samples = render
-        if rig is not None:
-            rig.data.pose_position = pose
         for obj in view_layer.objects:
             obj.select_set(obj in selected)
         view_layer.objects.active = active
@@ -157,10 +184,7 @@ def bake_iris(scene, row, resolution=512):
         image = bpy.data.images.new(name, resolution, resolution)
     elif tuple(image.size) != (resolution, resolution):
         image.scale(resolution, resolution)
-    with _bake_state(scene, settings.rig):
-        if settings.rig is not None:
-            settings.rig.data.pose_position = 'REST'
-        bpy.context.view_layer.update()
+    with _bake_state(scene), _rest_pose(settings.rig):
         depsgraph = bpy.context.evaluated_depsgraph_get()
         mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph))
         temp_material = material.copy()

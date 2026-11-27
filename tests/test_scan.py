@@ -53,6 +53,14 @@ class ScanTest(unittest.TestCase):
         scan_scene(self.scene)
         self.assertEqual(self.row(merged).role, 'SKIP')
 
+    def test_switching_material_to_eyes_moves_image_to_iris(self):
+        row = self.material_row('head')  # scanned as VertexLitGeneric with an image
+        image = row.base_image
+        row.shader = 'EYES'
+        self.assertEqual(row.iris_image, image)
+        self.assertIsNone(row.base_image)
+        self.assertEqual(tuple(row.base_color), (1.0, 1.0, 1.0, 1.0))
+
     def test_rescan_preserves_edits(self):
         shirt = self.row(self.s['shirt'])
         shirt.entry_name = 'top'
@@ -191,7 +199,8 @@ class EyeScanTest(unittest.TestCase):
         self.assertEqual(row.role, 'EYE')
         self.assertEqual(row.eye_bone, 'DEF-head')
         self.assertAlmostEqual(row.eye_diameter, 2 * fixtures.EYE_RADIUS, places=5)
-        self.assertAlmostEqual(row.iris_size, row.eye_diameter, places=6)
+        # Iris size covers the exported eye, which the fixture's Displace moves 0.1 in X.
+        self.assertAlmostEqual(row.iris_size, 2 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
         self.assertEqual(row.iris_angle, 0.0)
         self.assertTrue(self.settings.eyes_attachment)
 
@@ -213,6 +222,18 @@ class EyeScanTest(unittest.TestCase):
         self.assertAlmostEqual(row.eye_diameter, 0.03, places=6)
         self.assertAlmostEqual(row.iris_size, 0.05, places=6)
         self.assertEqual(self.material_row('eyeball_l').iris_image, other)
+
+    def test_switching_to_eye_fills_defaults(self):
+        # Rows scanned before (e.g. as Skip) get eye settings when set to Eye.
+        row = self.row(self.s['eye_l'])
+        row.role, row.eye_bone, row.eye_diameter, row.iris_size = 'SKIP', '', 0.0, 0.0
+        row.role = 'EYE'
+        self.assertEqual(row.eye_bone, 'DEF-head')
+        self.assertAlmostEqual(row.eye_diameter, 2 * fixtures.EYE_RADIUS, places=5)
+        self.assertAlmostEqual(row.iris_size, 2 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
+        row.eye_bone = 'root'
+        row.role, row.role = 'SKIP', 'EYE'  # existing settings are kept
+        self.assertEqual(row.eye_bone, 'root')
 
 
 if __name__ == '__main__':

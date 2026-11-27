@@ -206,7 +206,8 @@ class EyeBuildTest(unittest.TestCase):
         self.assertIn('eyeball_l', material)
         self.assert_close((x, y, z), fixtures.EYE_CENTRES['L'] * SCALE)
         diameter_bu = 2 * fixtures.EYE_RADIUS
-        self.assert_close((diameter, angle, iris), (diameter_bu * SCALE, 0.0, diameter_bu * SCALE))
+        iris_bu = self.row(self.s['eye_l']).iris_size
+        self.assert_close((diameter, angle, iris), (diameter_bu * SCALE, 0.0, iris_bu * SCALE))
 
     def test_eyes_attachment_and_eyeposition(self):
         qc = self.qc()

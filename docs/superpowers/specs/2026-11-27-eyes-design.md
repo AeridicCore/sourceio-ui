@@ -86,9 +86,19 @@ Per eye (stored on the Eye mesh row; iris/base on its material row):
 - **Iris angle**: default 0. Editable (Valve uses 2–4 outward).
 - **Iris**: an image (default: the image found in the material), or **Bake
   from material**.
-- **Iris size** (`W`): Blender units, default = diameter. QC value written
-  = `W × model scale`.
+- **Iris size** (`W`): Blender units, default = twice the exported eye's
+  furthest reach from the centre across the front (rest pose, modifiers
+  applied), so the iris picture always covers what is exported. QC value
+  written = `W × model scale`. *(Revised during implementation)* Loona's
+  lattice squashes a 0.1345 sphere into a 0.09-wide eye shifted 0.026
+  outward from its pivot: "default = diameter" only covered it by chance,
+  and the visible width alone would have cut it off.
 - **Base colour**: solid 32×32 VTF, default white.
+
+Defaults are filled when a row first becomes Eye (Scan, or switching the
+role by hand on a row scanned earlier) and when a material is switched to
+Eyes. Every dropdown choice has a fixed stored number (`.blend` files store
+the number), so adding Eye/Eyes does not change saved choices.
 
 ### Bake from material
 

@@ -7,6 +7,7 @@ import bpy
 from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings,
                     sourceio_available,
                     sourceio_skips_muted)
+from .eyes import eye_centre, eye_side
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
 from .scan import mesh_shapes
 
@@ -115,6 +116,9 @@ class SCB_PT_materials(_Panel, bpy.types.Panel):
         if not 0 <= settings.material_index < len(settings.materials):
             return
         row = settings.materials[settings.material_index]
+        if row.shader == 'EYES':
+            layout.label(text='Eye material: set it up in the Eyes panel', icon='INFO')
+            return
         col = layout.column()
         col.use_property_split = True
         col.prop(row, 'base_image')
@@ -126,6 +130,54 @@ class SCB_PT_materials(_Panel, bpy.types.Panel):
         if row.needs_check:
             col.label(text='Several images or colour changes: only the '
                            'first image is exported', icon='ERROR')
+
+
+class SCB_PT_eyes(_Panel, bpy.types.Panel):
+    """Eyeballs: bone, size, iris texture, and the eyes attachment."""
+    bl_label = 'Eyes'
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
+        if not eyes:
+            layout.label(text='Set the eye meshes to Eye in Meshes', icon='INFO')
+            return
+        materials = {row.mat: row for row in settings.materials if row.mat}
+        sided = sorted(((eye_side(row.obj, eye_centre(row.obj)), row) for row in eyes),
+                       key=lambda item: item[0])
+        for side, row in sided:
+            box = layout.box()
+            box.label(text=f'{"Left" if side == "lefteye" else "Right"} eye: {row.obj.name}',
+                      icon='HIDE_OFF')
+            col = box.column()
+            col.use_property_split = True
+            if settings.rig is not None:
+                col.prop_search(row, 'eye_bone', settings.rig.data, 'bones')
+            else:
+                col.prop(row, 'eye_bone')
+            col.prop(row, 'eye_diameter')
+            col.prop(row, 'iris_angle')
+            material = next((slot.material for slot in row.obj.material_slots if slot.material),
+                            None)
+            material_row = materials.get(material)
+            if material_row is None:
+                col.label(text='Press Scan scene', icon='ERROR')
+                continue
+            col.prop(material_row, 'shader')
+            if material_row.shader == 'EYES':
+                col.prop(material_row, 'iris_image')
+                col.operator('sio_character.bake_iris',
+                             icon='RENDER_STILL').object_name = row.obj.name
+                col.prop(row, 'iris_size')
+                col.prop(material_row, 'base_image', text='Eyeball texture')
+                if material_row.base_image is None:
+                    col.prop(material_row, 'base_color', text='Eyeball colour')
+                if material_row.iris_image is None:
+                    col.label(text='No iris texture: pick one or bake it', icon='ERROR')
+            box.label(text='Centre: median of the selected vertices (before modifiers)',
+                      icon='INFO')
+        layout.prop(settings, 'eyes_attachment')
 
 
 class SCB_PT_flexes(_Panel, bpy.types.Panel):
@@ -267,5 +319,5 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
 
 
 classes = (SCB_UL_meshes, SCB_UL_materials, SCB_PT_character, SCB_PT_meshes,
-           SCB_PT_materials, SCB_PT_flexes, SCB_PT_build, SCB_OT_OpenTree,
+           SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes, SCB_PT_build, SCB_OT_OpenTree,
            SCB_OT_RunSourceIO)

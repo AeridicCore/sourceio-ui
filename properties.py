@@ -5,6 +5,8 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        FloatProperty, FloatVectorProperty, IntProperty,
                        PointerProperty, StringProperty)
 
+from .eyes import eye_bone, eye_centre, eye_diameter, iris_coverage
+
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
     'VERTEXLIT': 'SourceIOVertexLitGenericVMTNode',
@@ -14,18 +16,22 @@ SHADER_NODE = {
     'UNLIT': 'SourceIOUnlitGenericVMTNode',
 }
 
+# Explicit numbers: .blend files store the number, so existing ones never change
+# and new choices get the next free number wherever they appear in the list.
 _ROLES = (
-    ('MODEL', '$model', 'Always-on part of the model'),
-    ('BODYGROUP', 'Bodygroup', 'Switchable part: to blank or to other meshes'),
-    ('EYE', 'Eye', 'An eyeball: its own $model with an eyeball (set up in the Eyes panel)'),
-    ('SKIP', 'Skip', 'Not exported'),
+    ('MODEL', '$model', 'Always-on part of the model', 'NONE', 0),
+    ('BODYGROUP', 'Bodygroup', 'Switchable part: to blank or to other meshes', 'NONE', 1),
+    ('EYE', 'Eye', 'An eyeball: its own $model with an eyeball (set up in the Eyes panel)',
+     'NONE', 3),
+    ('SKIP', 'Skip', 'Not exported', 'NONE', 2),
 )
 _SHADERS = (
-    ('VERTEXLIT', 'VertexLitGeneric', 'Standard lit model shader'),
-    ('TEETH', 'Teeth', 'Teeth shader'),
-    ('EYES', 'Eyes', 'dx8 eye shader most SFM models use (set up in the Eyes panel)'),
-    ('EYEREFRACT', 'EyeRefract', 'Refracting eye shader'),
-    ('UNLIT', 'UnlitGeneric', 'Unlit, full-bright shader'),
+    ('VERTEXLIT', 'VertexLitGeneric', 'Standard lit model shader', 'NONE', 0),
+    ('TEETH', 'Teeth', 'Teeth shader', 'NONE', 1),
+    ('EYES', 'Eyes', 'dx8 eye shader most SFM models use (set up in the Eyes panel)',
+     'NONE', 4),
+    ('EYEREFRACT', 'EyeRefract', 'Refracting eye shader', 'NONE', 2),
+    ('UNLIT', 'UnlitGeneric', 'Unlit, full-bright shader', 'NONE', 3),
 )
 _COMPILERS = (
     ('BUILTIN', 'Built-in studiomdl', "SourceIO's bundled studiomdl"),
@@ -69,10 +75,28 @@ def _set_switch(row, number):
     row.switch_to = None if identifier == _BLANK else bpy.data.objects[identifier]
 
 
+def _role_changed(row, _context):
+    """Measure the eye the first time a row becomes an Eye (diameter still 0)."""
+    if row.role != 'EYE' or row.obj is None or row.eye_diameter:
+        return
+    rig = row.id_data.sio_character.rig
+    centre = eye_centre(row.obj)
+    row.eye_bone = row.eye_bone or eye_bone(row.obj, rig)
+    row.eye_diameter = eye_diameter(row.obj, centre)
+    row.iris_size = row.iris_size or iris_coverage(row.obj, centre, rig)
+
+
+def _shader_changed(row, _context):
+    """Switching to Eyes: the material's picture becomes the iris, the eyeball white."""
+    if row.shader == 'EYES' and row.iris_image is None:
+        row.iris_image, row.base_image = row.base_image, None
+        row.base_color, row.needs_check = (1.0, 1.0, 1.0, 1.0), False
+
+
 class SCB_MeshRow(bpy.types.PropertyGroup):
     """One exported mesh and what it becomes in the QC."""
     obj: PointerProperty(name='Object', type=bpy.types.Object)
-    role: EnumProperty(name='Role', items=_ROLES, default='BODYGROUP')
+    role: EnumProperty(name='Role', items=_ROLES, default='BODYGROUP', update=_role_changed)
     entry_name: StringProperty(
         name='Name', description='Name written to the QC ($model or $bodygroup)')
     switch_to: PointerProperty(
@@ -97,7 +121,8 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
 class SCB_MaterialRow(bpy.types.PropertyGroup):
     """One Blender material and the VMT built for it."""
     mat: PointerProperty(name='Material', type=bpy.types.Material)
-    shader: EnumProperty(name='Shader', items=_SHADERS, default='VERTEXLIT')
+    shader: EnumProperty(name='Shader', items=_SHADERS, default='VERTEXLIT',
+                         update=_shader_changed)
     base_image: PointerProperty(
         name='Base texture', type=bpy.types.Image,
         description='Empty: a 32x32 texture of the base colour')
