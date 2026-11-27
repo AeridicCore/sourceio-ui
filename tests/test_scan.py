@@ -122,6 +122,19 @@ class ScanTest(unittest.TestCase):
                          (('BodyCurvy', False), ('Belly', True)))
         self.assertNotIn(self.s['eye'].name, shapes)
 
+    def test_switch_target_dropdown(self):
+        shirt = self.row(self.s['shirt'])
+        body = self.row(self.s['body'])
+        body.role = 'BODYGROUP'
+        shirt.switch_target = self.s['body'].name
+        self.assertEqual(shirt.switch_to, self.s['body'].name)
+        self.assertEqual(shirt.switch_target, self.s['body'].name)
+        shirt.switch_target = '__BLANK__'
+        self.assertEqual(shirt.switch_to, '')
+        body.role = 'MODEL'
+        with self.assertRaises(TypeError):  # $model rows are not offered
+            shirt.switch_target = self.s['body'].name
+
 
 if __name__ == '__main__':
     unittest.main()

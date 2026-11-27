@@ -32,6 +32,37 @@ _COMPILERS = (
 )
 
 
+_BLANK = '__BLANK__'
+# Enum item strings must stay referenced while Blender shows them.
+_switch_items = {}
+
+
+def _switch_choices(row, context):
+    settings = context.scene.sio_character
+    items = [(_BLANK, 'Blank', 'Switches to nothing', 'X', 0)]
+    for index, other in enumerate(settings.meshes, start=1):
+        if (other.role == 'BODYGROUP' and other.obj is not None
+                and other.as_pointer() != row.as_pointer()):
+            items.append((other.obj.name, other.entry_name or other.obj.name,
+                          f'An alternative of {other.obj.name}', 'MESH_DATA', index))
+    _switch_items[row.as_pointer()] = items
+    return items
+
+
+def _get_switch(row):
+    for identifier, _, _, _, number in _switch_choices(row, bpy.context):
+        if identifier == row.switch_to:
+            return number
+    return 0
+
+
+def _set_switch(row, number):
+    for identifier, _, _, _, item_number in _switch_choices(row, bpy.context):
+        if item_number == number:
+            row.switch_to = '' if identifier == _BLANK else identifier
+            return
+
+
 class SCB_MeshRow(bpy.types.PropertyGroup):
     """One exported mesh and what it becomes in the QC."""
     obj: PointerProperty(name='Object', type=bpy.types.Object)
@@ -42,6 +73,10 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
         name='Switches to',
         description="Empty: switches to blank. Otherwise the object name of "
                     "the bodygroup this mesh is an alternative of")
+    switch_target: EnumProperty(
+        name='Switches to', items=_switch_choices, get=_get_switch, set=_set_switch,
+        description='Blank: its own bodygroup that can be switched off. '
+                    'A mesh: an alternative in that mesh\'s bodygroup')
 
 
 class SCB_MaterialRow(bpy.types.PropertyGroup):

@@ -8,9 +8,9 @@ Requires SourceIO (REDxEYE) to be installed and enabled.
 
 import bpy
 
-from . import build, properties, scan
+from . import build, properties, scan, ui
 
-classes = (*properties.classes, *scan.classes, *build.classes)
+classes = (*properties.classes, *scan.classes, *build.classes, *ui.classes)
 
 
 def register():

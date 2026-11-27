@@ -1,0 +1,268 @@
+"""3D Viewport sidebar tab *SFM Export*: settings, lists, flex summary, build."""
+
+from collections import Counter
+
+import bpy
+
+from .build import (OUTPUT_NODE_NAME, TREE_TYPE, sourceio_available,
+                    sourceio_skips_muted)
+from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
+from .scan import mesh_shapes
+
+_LIST_PREVIEW = 5
+
+
+def _exported_materials(settings):
+    return {slot.material for row in settings.meshes
+            if row.obj is not None and row.role != 'SKIP'
+            for slot in row.obj.material_slots if slot.material}
+
+
+class SCB_UL_meshes(bpy.types.UIList):
+    """Mesh rows: object, role, QC name."""
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property):
+        if item.obj is None:
+            layout.label(text='(deleted, scan again)', icon='ERROR')
+            return
+        split = layout.split(factor=0.62, align=True)
+        split.label(text=item.obj.name, icon='MESH_DATA')
+        split.prop(item, 'role', text='')
+
+
+class SCB_UL_materials(bpy.types.UIList):
+    """Material rows: material, VMT shader; greyed when nothing exports it."""
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property):
+        if item.mat is None:
+            layout.label(text='(deleted, scan again)', icon='ERROR')
+            return
+        layout.active = item.mat in _exported_materials(data)
+        row = layout.row(align=True)
+        row.label(text=item.mat.name, icon='ERROR' if item.needs_check else 'MATERIAL')
+        row.prop(item, 'shader', text='')
+
+
+class _Panel:
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = 'SFM Export'
+
+
+class SCB_PT_character(_Panel, bpy.types.Panel):
+    """Paths, rig, scale and the Scan button."""
+    bl_label = 'Character'
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        for name in ('rig', 'model_path', 'material_dir', 'content_root',
+                     'game_root', 'model_scale', 'compiler'):
+            layout.prop(settings, name)
+        layout.operator('sio_character.scan', icon='VIEWZOOM')
+
+
+class SCB_PT_meshes(_Panel, bpy.types.Panel):
+    """Which meshes become $model entries or bodygroups."""
+    bl_label = 'Meshes'
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        if not settings.meshes:
+            layout.label(text='Press Scan scene first')
+            return
+        layout.template_list('SCB_UL_meshes', '', settings, 'meshes',
+                             settings, 'mesh_index', rows=6)
+        if not 0 <= settings.mesh_index < len(settings.meshes):
+            return
+        row = settings.meshes[settings.mesh_index]
+        if row.obj is None or row.role == 'SKIP':
+            return
+        col = layout.column()
+        col.use_property_split = True
+        col.label(text=row.obj.name, icon='MESH_DATA')
+        col.prop(row, 'entry_name', text='QC name')
+        if row.role == 'BODYGROUP':
+            col.prop(row, 'switch_target')
+            col.label(text='Own bodygroup, can be switched off' if not row.switch_to
+                      else 'An alternative in that bodygroup', icon='INFO')
+
+
+class SCB_PT_materials(_Panel, bpy.types.Panel):
+    """VMT shader and textures per material."""
+    bl_label = 'Materials'
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        if not settings.materials:
+            layout.label(text='Press Scan scene first')
+            return
+        layout.template_list('SCB_UL_materials', '', settings, 'materials',
+                             settings, 'material_index', rows=6)
+        if not 0 <= settings.material_index < len(settings.materials):
+            return
+        row = settings.materials[settings.material_index]
+        col = layout.column()
+        col.use_property_split = True
+        col.prop(row, 'base_image')
+        if row.base_image is None:
+            col.prop(row, 'base_color', text='Solid colour')
+        col.prop(row, 'normal_image')
+        if row.normal_image is not None:
+            col.prop(row, 'flip_green')
+        if row.needs_check:
+            col.label(text='Several images or colour changes: only the '
+                           'first image is exported', icon='ERROR')
+
+
+class SCB_PT_flexes(_Panel, bpy.types.Panel):
+    """Flex counts and what Build will mute or rename."""
+    bl_label = 'Flexes'
+
+    def draw(self, context):
+        layout = self.layout
+        try:
+            plan = plan_flex(mesh_shapes(context.scene.sio_character.meshes))
+        except PlanError as exc:
+            layout.label(text=str(exc), icon='ERROR')
+            return
+        layout.label(text=f'{plan.slider_count} sliders, {plan.mdl_count} flex '
+                          'controllers (stereo counts twice)')
+        if plan.mdl_count > HLMV_FLEX_CONTROLLER_LIMIT:
+            box = layout.box()
+            box.alert = True
+            box.label(text=f'Over {HLMV_FLEX_CONTROLLER_LIMIT}: HLMV crashes, '
+                           'SFM may cope', icon='ERROR')
+            box.label(text='Mute shape keys to leave flexes out')
+        mutes = Counter(shape for _, shape in plan.to_mute)
+        self._list(layout, 'Will be muted (muted elsewhere or a divider):',
+                   [f'{name}: on {count} mesh{"es" if count > 1 else ""}'
+                    for name, count in mutes.items()])
+        self._list(layout, 'Renamed controllers:',
+                   [f'{source} → {target}' for source, target in plan.renamed])
+        self._list(layout, 'Correctives without a mirror side:',
+                   [f'{obj}: {shape}' for obj, shape in plan.unpaired])
+
+    @staticmethod
+    def _list(layout, title, lines):
+        if not lines:
+            return
+        box = layout.box()
+        box.label(text=title)
+        for line in lines[:_LIST_PREVIEW]:
+            box.label(text=line)
+        if len(lines) > _LIST_PREVIEW:
+            box.label(text=f'and {len(lines) - _LIST_PREVIEW} more')
+
+
+class SCB_PT_build(_Panel, bpy.types.Panel):
+    """Build the node tree and run SourceIO's export buttons."""
+    bl_label = 'Build'
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        if not sourceio_available():
+            layout.label(text='Enable the SourceIO add-on first', icon='ERROR')
+            return
+        if not sourceio_skips_muted() and any(
+                key.mute for row in settings.meshes if row.obj is not None
+                and row.obj.data.shape_keys
+                for key in row.obj.data.shape_keys.key_blocks[1:]):
+            layout.label(text='Update SourceIO: muted shape keys would still '
+                              'be exported', icon='ERROR')
+        layout.operator('sio_character.build', icon='NODETREE')
+        layout.label(text='Rebuilding replaces the generated node tree', icon='INFO')
+        if settings.tree is None:
+            return
+        layout.operator('sio_character.open_tree', icon='WINDOW')
+        row = layout.row(align=True)
+        for action, text, icon in (('PREVIEW', 'Preview', 'HIDE_OFF'),
+                                   ('EXPORT', 'Export', 'EXPORT'),
+                                   ('COMPILE', 'Compile', 'PLAY')):
+            row.operator('sio_character.run', text=text, icon=icon).action = action
+
+
+def _node_editor(context, tree):
+    """``(window, area)`` of a node editor, preferring one showing ``tree``."""
+    areas = [(window, area) for window in context.window_manager.windows
+             for area in window.screen.areas if area.type == 'NODE_EDITOR']
+    for window, area in areas:
+        if area.spaces.active.node_tree == tree:
+            return window, area
+    return areas[0] if areas else (None, None)
+
+
+def _show_tree(context, tree):
+    window, area = _node_editor(context, tree)
+    if area is None:
+        bpy.ops.wm.window_new()
+        window = context.window_manager.windows[-1]
+        area = window.screen.areas[0]
+        area.type = 'NODE_EDITOR'
+    space = area.spaces.active
+    space.tree_type = TREE_TYPE
+    space.node_tree = tree
+    return window, area
+
+
+class SCB_OT_OpenTree(bpy.types.Operator):
+    """Show the generated SourceIO node tree in a node editor"""
+    bl_idname = 'sio_character.open_tree'
+    bl_label = 'Open node tree'
+
+    @classmethod
+    def poll(cls, context):
+        return context.scene.sio_character.tree is not None
+
+    def execute(self, context):
+        _show_tree(context, context.scene.sio_character.tree)
+        return {'FINISHED'}
+
+
+_SOURCEIO_ACTIONS = {
+    'PREVIEW': 'preview_export_graph',
+    'EXPORT': 'export_model_graph',
+    'COMPILE': 'compile_model_graph',
+}
+
+
+class SCB_OT_RunSourceIO(bpy.types.Operator):
+    """Run SourceIO's preview, export or compile on the generated tree"""
+    bl_idname = 'sio_character.run'
+    bl_label = 'Run SourceIO'
+
+    action: bpy.props.EnumProperty(items=(
+        ('PREVIEW', 'Preview', 'Write the QC and manifest to a Text, nothing to disk'),
+        ('EXPORT', 'Export', 'Write meshes, materials and the QC'),
+        ('COMPILE', 'Compile', 'Export, then compile the .mdl'),
+    ))
+
+    @classmethod
+    def poll(cls, context):
+        tree = context.scene.sio_character.tree
+        return tree is not None and OUTPUT_NODE_NAME in tree.nodes
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        output = settings.tree.nodes[OUTPUT_NODE_NAME]
+        # Paths edited after Build still apply.
+        output.model_path = settings.model_path
+        output.content_root = settings.content_root
+        output.game_root = settings.game_root
+        output.model_scale = settings.model_scale
+        output.compiler_backend = settings.compiler
+        window, area = _show_tree(context, settings.tree)
+        region = next(r for r in area.regions if r.type == 'WINDOW')
+        operator = getattr(bpy.ops.sourceio, _SOURCEIO_ACTIONS[self.action])
+        with context.temp_override(window=window, area=area, region=region):
+            return operator(output_node=OUTPUT_NODE_NAME)
+
+
+classes = (SCB_UL_meshes, SCB_UL_materials, SCB_PT_character, SCB_PT_meshes,
+           SCB_PT_materials, SCB_PT_flexes, SCB_PT_build, SCB_OT_OpenTree,
+           SCB_OT_RunSourceIO)
