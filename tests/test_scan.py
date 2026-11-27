@@ -31,7 +31,7 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(self.row(s['head']).role, 'MODEL')
         self.assertEqual(self.row(s['eye']).role, 'SKIP')
         self.assertEqual(self.row(s['shirt']).role, 'BODYGROUP')
-        self.assertEqual(self.row(s['shirt']).switch_to, '')
+        self.assertIsNone(self.row(s['shirt']).switch_to)
         self.assertEqual(self.row(s['head']).entry_name, 'head_x')
         self.assertEqual(self.settings.rig, s['rig'])
 
@@ -39,17 +39,28 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(self.row(self.s['head']).role, 'MODEL')
         self.assertEqual(self.material_row('eyelashes').shader, 'VERTEXLIT')
         self.assertEqual(self.material_row('eyeball_l').shader, 'EYEREFRACT')
+        for name in ('Eye_Lashes', 'eye lash', 'Eye.Brow', 'eye_shadow', 'EyeLid'):
+            mesh = fixtures.add_mesh(name + ' mesh', self.s['rig'],
+                                     [fixtures.color_material(name, (0, 0, 0, 1))])
+            scan_scene(self.scene)
+            self.assertEqual(self.row(mesh).role, 'BODYGROUP', name)
+            self.assertEqual(self.material_row(name).shader, 'VERTEXLIT', name)
 
     def test_rescan_preserves_edits(self):
         shirt = self.row(self.s['shirt'])
         shirt.entry_name = 'top'
-        shirt.role = 'SKIP'
-        self.material_row('head').shader = 'UNLIT'
+        self.row(self.s['head']).role = 'BODYGROUP'
+        shirt.switch_target = self.s['head'].name
+        head_mat = self.material_row('head')
+        head_mat.shader = 'UNLIT'
+        override = bpy.data.images.new('override', 4, 4)
+        head_mat.base_image = override
         bpy.data.objects.remove(self.s['eye'])
         scan_scene(self.scene)
         shirt = self.row(self.s['shirt'])
-        self.assertEqual((shirt.entry_name, shirt.role), ('top', 'SKIP'))
+        self.assertEqual((shirt.entry_name, shirt.switch_to), ('top', self.s['head']))
         self.assertEqual(self.material_row('head').shader, 'UNLIT')
+        self.assertEqual(self.material_row('head').base_image, override)
         self.assertEqual(len(self.settings.meshes), 3)
         self.assertFalse([r for r in self.settings.meshes if r.obj is None])
 
@@ -72,6 +83,23 @@ class ScanTest(unittest.TestCase):
         self.assertIsNone(image)
         self.assertEqual(tuple(round(c, 5) for c in color), (0.2, 0.4, 0.6, 1.0))
         self.assertFalse(check)
+
+    def test_trace_base_from_rgb_node(self):
+        material = bpy.data.materials.new('rgb')
+        rgb = material.node_tree.nodes.new('ShaderNodeRGB')
+        rgb.outputs[0].default_value = (0.1, 0.2, 0.3, 1.0)
+        material.node_tree.links.new(rgb.outputs[0],
+                                     fixtures.principled(material).inputs['Base Color'])
+        image, color, check = trace_base(material)
+        self.assertIsNone(image)
+        self.assertEqual(tuple(round(c, 5) for c in color), (0.1, 0.2, 0.3, 1.0))
+        self.assertFalse(check)
+        mix = material.node_tree.nodes.new('ShaderNodeMix')
+        mix.data_type = 'RGBA'
+        material.node_tree.links.new(rgb.outputs[0], mix.inputs['A'])
+        material.node_tree.links.new(mix.outputs['Result'],
+                                     fixtures.principled(material).inputs['Base Color'])
+        self.assertTrue(trace_base(material)[2])  # colour is a guess: flag it
 
     def test_trace_base_mix_needs_check(self):
         material = fixtures.image_material('mixed')
@@ -127,13 +155,15 @@ class ScanTest(unittest.TestCase):
         body = self.row(self.s['body'])
         body.role = 'BODYGROUP'
         shirt.switch_target = self.s['body'].name
-        self.assertEqual(shirt.switch_to, self.s['body'].name)
+        self.assertEqual(shirt.switch_to, self.s['body'])
         self.assertEqual(shirt.switch_target, self.s['body'].name)
+        self.s['body'].name = 'renamed_body'  # the link follows the object
+        self.assertEqual(shirt.switch_target, 'renamed_body')
         shirt.switch_target = '__BLANK__'
-        self.assertEqual(shirt.switch_to, '')
+        self.assertIsNone(shirt.switch_to)
         body.role = 'MODEL'
         with self.assertRaises(TypeError):  # $model rows are not offered
-            shirt.switch_target = self.s['body'].name
+            shirt.switch_target = 'renamed_body'
 
 
 if __name__ == '__main__':

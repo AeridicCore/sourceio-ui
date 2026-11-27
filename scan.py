@@ -8,7 +8,9 @@ import bpy
 from .flex_plan import MeshShapes
 from .model_plan import default_entry_name
 
-_EYE = re.compile(r'(?i)(^|[_.\s])eye(ball)?s?([_.\s]|$)|^eyeball')
+# "eye" as a word, but not eye lashes/brows/lids/liner/shadow.
+_EYE = re.compile(r'(?i)(^|[_.\s])eye(ball)?s?'
+                  r'(?![_.\s]*(lash|brow|lid|liner|shadow))([_.\s]|$)|^eyeball')
 # Nodes that change colours, so "first image" is only an approximation.
 _ADJUSTING = {'MIX', 'MIX_RGB', 'VALTORGB', 'MATH', 'HUE_SAT',
               'BRIGHTCONTRAST', 'CURVE_RGB'}
@@ -85,16 +87,25 @@ def _images(nodes):
 
 
 def trace_base(material):
-    """``(image, colour, needs_check)`` for the material's base colour."""
+    """``(image, colour, needs_check)`` for the material's base colour.
+
+    ``needs_check`` means the export can't match what Blender shows: several
+    images, colour-changing nodes, or a linked colour that isn't a plain RGB
+    node.
+    """
     principled = _principled(material)
     if principled is None:
         return None, tuple(material.diffuse_color), False
     socket = principled.inputs['Base Color']
+    if not socket.is_linked:
+        return None, tuple(socket.default_value), False
     nodes = list(_upstream(socket))
     images = _images(nodes)
-    needs_check = len(images) > 1 or any(n.type in _ADJUSTING for n in nodes)
-    return (images[0] if images else None, tuple(socket.default_value),
-            bool(images) and needs_check)
+    source = socket.links[0].from_node
+    if not images and source.type == 'RGB':
+        return None, tuple(source.outputs[0].default_value), False
+    needs_check = (len(images) != 1 or any(n.type in _ADJUSTING for n in nodes))
+    return images[0] if images else None, tuple(socket.default_value), needs_check
 
 
 def trace_normal(material):

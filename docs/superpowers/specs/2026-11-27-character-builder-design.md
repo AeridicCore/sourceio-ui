@@ -158,7 +158,8 @@ below the list, so long lists stay compact.
   (pointer to the generated node tree).
 - `meshes`: collection of `obj` (pointer), `role` (`MODEL` / `BODYGROUP` /
   `SKIP`), `entry_name` (for `$model`, or the bodygroup name), `switch_to`
-  (`BLANK` or the name of another bodygroup row).
+  (empty = blank, or an Object pointer to another bodygroup row's mesh, so
+  renaming the object keeps the link).
 - `materials`: collection of `mat` (pointer), `shader` (VMT node type),
   `base_image` (Image pointer, empty = solid colour), `base_color` (used when
   no image), `normal_image` (Image pointer, optional), `flip_green` (bool).

@@ -4,7 +4,7 @@ import unittest
 
 from sourceio_character_builder.flex_plan import (
     Controller, CorrectiveRule, MeshShapes, PlanError, ShapeRule,
-    SidedCorrectiveRule, StereoRule, plan_flex)
+    SidedRule, StereoRule, plan_flex)
 
 
 def m(obj, *shapes, muted=()):
@@ -32,10 +32,8 @@ class FlexPlanTest(unittest.TestCase):
     def test_stereo_corrective_both_sided(self):
         plan = plan_flex([m('head', 'A.L', 'A.R', 'B.L', 'B.R',
                             'A.L_B.L', 'A.R_B.R')])
-        self.assertIn(SidedCorrectiveRule('head', 'A.L_B.L', ('left_A', 'left_B')),
-                      plan.rules)
-        self.assertIn(SidedCorrectiveRule('head', 'A.R_B.R', ('right_A', 'right_B')),
-                      plan.rules)
+        self.assertIn(SidedRule('head', 'A.L_B.L', ('left_A', 'left_B')), plan.rules)
+        self.assertIn(SidedRule('head', 'A.R_B.R', ('right_A', 'right_B')), plan.rules)
         self.assertEqual({c.name for c in plan.controllers}, {'A', 'B'})
         self.assertEqual(len(plan.rules), 4)
 
@@ -45,12 +43,12 @@ class FlexPlanTest(unittest.TestCase):
         plan = plan_flex([m('head', 'MouthOpen', 'MouthO', 'MouthGrin.L',
                             'MouthGrin.R', 'MouthOpen_MouthGrin.L',
                             'MouthOpen_MouthGrin.R', 'MouthGrin.L_MouthO')])
-        self.assertIn(SidedCorrectiveRule('head', 'MouthOpen_MouthGrin.L',
-                                          ('MouthOpen', 'left_MouthGrin')), plan.rules)
-        self.assertIn(SidedCorrectiveRule('head', 'MouthOpen_MouthGrin.R',
-                                          ('MouthOpen', 'right_MouthGrin')), plan.rules)
-        self.assertIn(SidedCorrectiveRule('head', 'MouthGrin.L_MouthO',
-                                          ('left_MouthGrin', 'MouthO')), plan.rules)
+        self.assertIn(SidedRule('head', 'MouthOpen_MouthGrin.L',
+                                ('MouthOpen', 'left_MouthGrin')), plan.rules)
+        self.assertIn(SidedRule('head', 'MouthOpen_MouthGrin.R',
+                                ('MouthOpen', 'right_MouthGrin')), plan.rules)
+        self.assertIn(SidedRule('head', 'MouthGrin.L_MouthO',
+                                ('left_MouthGrin', 'MouthO')), plan.rules)
         self.assertEqual(set(plan.controllers),
                          {Controller('MouthOpen', False), Controller('MouthO', False),
                           Controller('MouthGrin', True)})
@@ -65,6 +63,13 @@ class FlexPlanTest(unittest.TestCase):
         # Kneel.L has no Kneel.R: it is a plain shape, not a stereo side.
         plan = plan_flex([m('head', 'Kneel.L', 'B', 'Kneel.L_B')])
         self.assertIn(CorrectiveRule('head', 'Kneel.L_B', ('Kneel_L', 'B')), plan.rules)
+
+    def test_lone_side_follows_stereo_elsewhere(self):
+        # An eyepatch carrying only Blink.L follows the head's stereo Blink.
+        plan = plan_flex([m('head', 'Blink.L', 'Blink.R'), m('patch', 'Blink.L')])
+        self.assertEqual(plan.controllers, (Controller('Blink', True),))
+        self.assertIn(SidedRule('patch', 'Blink.L', ('left_Blink',)), plan.rules)
+        self.assertEqual(plan.renamed, ())
 
     def test_shared_names_one_controller(self):
         plan = plan_flex([m('body', 'BodyCurvy'), m('shirt', 'BodyCurvy')])

@@ -92,8 +92,12 @@ class SCB_PT_meshes(_Panel, bpy.types.Panel):
         col.prop(row, 'entry_name', text='QC name')
         if row.role == 'BODYGROUP':
             col.prop(row, 'switch_target')
-            col.label(text='Own bodygroup, can be switched off' if not row.switch_to
-                      else 'An alternative in that bodygroup', icon='INFO')
+            if row.switch_to is not None and row.switch_target == '__BLANK__':
+                col.label(text=f'{row.switch_to.name} is no longer a bodygroup: '
+                               'pick again', icon='ERROR')
+            else:
+                col.label(text='Own bodygroup, can be switched off' if row.switch_to is None
+                          else 'An alternative in that bodygroup', icon='INFO')
 
 
 class SCB_PT_materials(_Panel, bpy.types.Panel):

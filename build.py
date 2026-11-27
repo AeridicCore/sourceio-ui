@@ -10,7 +10,7 @@ from importlib import import_module
 
 import bpy
 
-from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedCorrectiveRule,
+from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
 from .properties import SHADER_NODE
@@ -179,7 +179,7 @@ def _build_flex(inner, plan, objects):
                          obj=obj, shape_name=rule.shape, group_id=group_id)
             _link_in_order(inner, [controllers[d] for d in rule.drivers],
                            node.inputs['Drivers'])
-        elif isinstance(rule, SidedCorrectiveRule):
+        elif isinstance(rule, SidedRule):
             # left_/right_ names exist once SourceIO splits the stereo controllers.
             expression = _node(inner, 'SourceIOFlexRawExpressionNode', (450, y),
                                expression=' * '.join(rule.factors))
@@ -208,7 +208,8 @@ def build_tree(scene):
     """
     settings = scene.sio_character
     rows = [row for row in settings.meshes if row.obj is not None]
-    parts = resolve_parts([MeshRow(r.obj.name, r.entry_name, r.role, r.switch_to)
+    parts = resolve_parts([MeshRow(r.obj.name, r.entry_name, r.role,
+                                   r.switch_to.name if r.switch_to else '')
                            for r in rows])
     if not parts.models:
         raise PlanError('Set at least one mesh to $model')

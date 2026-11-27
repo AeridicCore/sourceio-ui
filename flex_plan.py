@@ -66,19 +66,21 @@ class CorrectiveRule:
 
 
 @dataclass(frozen=True)
-class SidedCorrectiveRule:
-    """A one-sided corrective key: product of side-qualified ``factors``.
+class SidedRule:
+    """A one-sided key driven by the product of side-qualified ``factors``.
 
-    ``factors`` name controllers as studiomdl sees them after SourceIO splits
-    stereo controllers, e.g. ``('MouthOpen', 'left_MouthGrin')``. Driving it
-    through a Stereo rule instead would make SourceIO split the mono parts too.
+    Covers one-sided correctives (``A.L_B``) and a lone ``X.L`` whose stereo
+    pair lives on another mesh. ``factors`` name controllers as studiomdl
+    sees them after SourceIO splits stereo controllers, e.g.
+    ``('MouthOpen', 'left_MouthGrin')``. Driving it through a Stereo rule
+    instead would make SourceIO split the mono parts too.
     """
     object_name: str
     shape: str
     factors: tuple[str, ...]
 
 
-Rule = ShapeRule | StereoRule | CorrectiveRule | SidedCorrectiveRule
+Rule = ShapeRule | StereoRule | CorrectiveRule | SidedRule
 
 
 @dataclass(frozen=True)
@@ -141,9 +143,10 @@ def plan_flex(meshes: Sequence[MeshShapes]) -> FlexPlan:
             renamed[source] = name
         return name
 
-    rules: list[Rule] = []
+    # Per mesh: active shapes and correctives. Stereo stems are global, so a
+    # lone X.L follows a pair X.L/X.R that lives on another mesh.
+    layouts = []
     for mesh in meshes:
-        obj = mesh.object_name
         active = [name for name, _ in mesh.shapes if name not in skipped]
         names = set(active)
         correctives = {}
@@ -152,30 +155,37 @@ def plan_flex(meshes: Sequence[MeshShapes]) -> FlexPlan:
             if (len(parts) > 1 and len(set(parts)) == len(parts)
                     and all(part in names for part in parts)):
                 correctives[name] = parts
-        base = names - correctives.keys()
-        paired = {name for name in base if _side(name) and _mirror(name) in base}
+        layouts.append((mesh.object_name, active, correctives))
+    stereo_stems = {name[:-2] for _, active, correctives in layouts
+                    for name in set(active) - correctives.keys()
+                    if _side(name) and _mirror(name) in active}
 
-        def factor(part: str) -> str:
-            if part in paired:
-                prefix = 'left_' if part.endswith('.L') else 'right_'
-                return prefix + controller(part[:-2], True)
-            return controller(part, False)
+    def sided(name: str) -> bool:
+        return bool(_side(name)) and name[:-2] in stereo_stems
 
+    def factor(part: str) -> str:
+        if sided(part):
+            prefix = 'left_' if part.endswith('.L') else 'right_'
+            return prefix + controller(part[:-2], True)
+        return controller(part, False)
+
+    rules: list[Rule] = []
+    for obj, active, correctives in layouts:
         done = set()
         for name in active:
             if name in done:
                 continue
             if name in correctives:
                 parts = correctives[name]
-                if any(part in paired for part in parts):
-                    rules.append(SidedCorrectiveRule(obj, name, tuple(map(factor, parts))))
-                else:
-                    rules.append(CorrectiveRule(obj, name, tuple(map(factor, parts))))
-            elif name in paired:
+                kind = SidedRule if any(map(sided, parts)) else CorrectiveRule
+                rules.append(kind(obj, name, tuple(map(factor, parts))))
+            elif sided(name) and _mirror(name) in active:
                 stem = name[:-2]
                 rules.append(StereoRule(obj, stem + '.L', stem + '.R',
                                         controller(stem, True)))
                 done.add(_mirror(name))
+            elif sided(name):
+                rules.append(SidedRule(obj, name, (factor(name),)))
             else:
                 rules.append(ShapeRule(obj, name, controller(name, False)))
 

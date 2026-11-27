@@ -127,7 +127,7 @@ class BuildTest(unittest.TestCase):
 
     def test_plan_error_writes_nothing(self):
         shirt = next(r for r in self.settings.meshes if r.obj == self.s['shirt'])
-        shirt.switch_to = self.s['eye'].name
+        shirt.switch_to = self.s['eye']
         with self.assertRaises(PlanError):
             build_tree(self.scene)
         self.assertFalse(bpy.data.node_groups)

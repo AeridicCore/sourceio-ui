@@ -33,34 +33,37 @@ _COMPILERS = (
 
 
 _BLANK = '__BLANK__'
-# Enum item strings must stay referenced while Blender shows them.
+# Enum item strings must stay referenced while Blender shows them, so only the
+# items callback replaces a row's cached list.
 _switch_items = {}
 
 
-def _switch_choices(row, context):
-    settings = context.scene.sio_character
+def _choices(row):
+    """Dropdown items for ``row``: Blank plus every other bodygroup mesh."""
+    settings = row.id_data.sio_character
     items = [(_BLANK, 'Blank', 'Switches to nothing', 'X', 0)]
     for index, other in enumerate(settings.meshes, start=1):
         if (other.role == 'BODYGROUP' and other.obj is not None
                 and other.as_pointer() != row.as_pointer()):
             items.append((other.obj.name, other.entry_name or other.obj.name,
                           f'An alternative of {other.obj.name}', 'MESH_DATA', index))
-    _switch_items[row.as_pointer()] = items
+    return items
+
+
+def _switch_choices(row, _context):
+    _switch_items[row.as_pointer()] = items = _choices(row)
     return items
 
 
 def _get_switch(row):
-    for identifier, _, _, _, number in _switch_choices(row, bpy.context):
-        if identifier == row.switch_to:
-            return number
-    return 0
+    target = row.switch_to
+    return next((number for identifier, _, _, _, number in _choices(row)
+                 if target is not None and identifier == target.name), 0)
 
 
 def _set_switch(row, number):
-    for identifier, _, _, _, item_number in _switch_choices(row, bpy.context):
-        if item_number == number:
-            row.switch_to = '' if identifier == _BLANK else identifier
-            return
+    identifier = next(item[0] for item in _choices(row) if item[4] == number)
+    row.switch_to = None if identifier == _BLANK else bpy.data.objects[identifier]
 
 
 class SCB_MeshRow(bpy.types.PropertyGroup):
@@ -69,10 +72,10 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
     role: EnumProperty(name='Role', items=_ROLES, default='BODYGROUP')
     entry_name: StringProperty(
         name='Name', description='Name written to the QC ($model or $bodygroup)')
-    switch_to: StringProperty(
-        name='Switches to',
-        description="Empty: switches to blank. Otherwise the object name of "
-                    "the bodygroup this mesh is an alternative of")
+    switch_to: PointerProperty(
+        name='Switches to', type=bpy.types.Object,
+        description='Empty: switches to blank. Otherwise the mesh whose '
+                    'bodygroup this mesh is an alternative in')
     switch_target: EnumProperty(
         name='Switches to', items=_switch_choices, get=_get_switch, set=_set_switch,
         description='Blank: its own bodygroup that can be switched off. '

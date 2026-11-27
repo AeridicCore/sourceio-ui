@@ -49,7 +49,7 @@ def add_normal(material, image_name, directx_nodes=False):
     return tex.image
 
 
-def _mesh(name, rig, materials=(), shapes=(), muted=()):
+def add_mesh(name, rig, materials=(), shapes=(), muted=()):
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
     obj = bpy.data.objects.new(name, mesh)
@@ -90,14 +90,14 @@ def make_scene():
     shirt_mat = color_material('shirt_loona', (0.2, 0.4, 0.6, 1.0))
     return {
         'rig': rig,
-        'body': _mesh('ReVAmped_body_x', rig, [body_mat],
+        'body': add_mesh('ReVAmped_body_x', rig, [body_mat],
                       ['BodyCurvy', 'Belly'], muted={'Belly'}),
-        'head': _mesh('ReVAmped_head_x', rig, [head_mat, lashes],
+        'head': add_mesh('ReVAmped_head_x', rig, [head_mat, lashes],
                       ['Smile.L', 'Smile.R', 'JawOpen', 'Smile.L_JawOpen',
                        'Smile.R_JawOpen']),
-        'eye': _mesh('Eye.L', rig, [eye_mat]),
-        'shirt': _mesh('shirt', rig, [shirt_mat], ['BodyCurvy', 'Belly']),
-        'widget': _mesh('WGT-x', None),
+        'eye': add_mesh('Eye.L', rig, [eye_mat]),
+        'shirt': add_mesh('shirt', rig, [shirt_mat], ['BodyCurvy', 'Belly']),
+        'widget': add_mesh('WGT-x', None),
         'materials': {m.name: m for m in (body_mat, head_mat, lashes, eye_mat,
                                           shirt_mat)},
     }
