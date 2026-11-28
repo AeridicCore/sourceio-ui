@@ -35,10 +35,12 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    as `"C:/…/SourceFilmmaker/game/bin/studiomdl.exe" -nop4 -game {game} {qc}`
    and *Blender Source Tools* the folder containing `studiomdl.exe`.
    *Bone renames* is optional: a Text of `Blender name = exported name`
-   lines (SourceIO's bone rename table; `$RenameBone` QCI lines need
-   converting to that form). The button next to it fills the Text with
-   every bone of the rig, keeping renames already in it; edit the right-hand
-   names. Press **Scan scene**.
+   lines (SourceIO's bone rename table). The refresh button fills the Text
+   with every bone of the rig, keeping renames already in it; edit the
+   right-hand names. The folder button imports the `$RenameBone` lines of a
+   `.qci` (e.g. `bip_ify.qci`) into the Text, skipping bones the rig doesn't
+   have; a rename from the file replaces the same bone's line. Press
+   **Scan scene**.
 2. **Meshes**: every mesh deformed by the rig, each as `$model` (always on),
    **Bodygroup** (switchable), **Eye** or **Skip**. For a bodygroup,
    *Bodygroup name* is the group it belongs to: meshes with the same name

@@ -373,6 +373,18 @@ class BoneRenameTest(_EyeScene):
         self.assertIs(self.settings.bone_table, table)
         self.assertIn('DEF-head = bip_head', table.as_string())
 
+    def test_import_qci_skips_bones_the_rig_lacks(self):
+        qci = Path(self.tmp.name) / 'bip_ify.qci'
+        qci.write_text('// renames\n$RenameBone DEF-head bip_head\n'
+                       '$renamebone "DEF-eye.L" "bip_eye_L" // left eye\n'
+                       '$RenameBone DEF-gone bip_gone\n')
+        table = self.settings.bone_table = bpy.data.texts.new('bones')
+        table.write('root = base\nDEF-head = old\n')
+        bpy.ops.sio_character.import_qci(filepath=str(qci))
+        lines = [line for line in table.as_string().splitlines() if line and not line.startswith('#')]
+        self.assertEqual(lines, ['root = base', 'DEF-head = bip_head', 'DEF-eye.L = bip_eye_L'])
+        self.assertIn('$attachment "eyes" "bip_head"', self.qc())
+
 
 if __name__ == '__main__':
     unittest.main()

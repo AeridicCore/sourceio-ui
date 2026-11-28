@@ -1,8 +1,11 @@
 """3D Viewport sidebar tab *SFM Export*: settings, lists, flex summary, build."""
 
+import re
 from collections import Counter
+from pathlib import Path
 
 import bpy
+from bpy_extras.io_utils import ImportHelper
 
 from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings,
                     sourceio_available,
@@ -82,6 +85,7 @@ class SCB_PT_setup(_Panel, bpy.types.Panel):
         row = layout.row(align=True)
         row.prop(settings, 'bone_table')
         row.operator('sio_character.new_bone_table', text='', icon='FILE_REFRESH')
+        row.operator('sio_character.import_qci', text='', icon='FILEBROWSER')
         for name in ('model_path', 'material_dir', 'content_root', 'game_root',
                      'model_scale', 'compiler'):
             layout.prop(settings, name)
@@ -90,6 +94,42 @@ class SCB_PT_setup(_Panel, bpy.types.Panel):
         elif settings.compiler == 'STUDIOMDL':
             layout.prop(settings, 'bst_engine_root')
         layout.operator('sio_character.scan', icon='VIEWZOOM')
+
+
+def _read_table(table):
+    """``{Blender name: exported name}`` from a rename Text (``None``: empty)."""
+    renames = {}
+    for line in table.as_string().splitlines() if table is not None else ():
+        if line.count('=') == 1 and not line.strip().startswith(('#', '//')):
+            source, target = (part.strip() for part in line.split('='))
+            renames[source] = target
+    return renames
+
+
+def _write_table(settings, pairs):
+    """Replace the rename Text's lines with ``pairs``, creating the Text if needed."""
+    table = settings.bone_table
+    if table is None:
+        table = settings.bone_table = bpy.data.texts.new(f'{settings.rig.name} bone names')
+    lines = ['# Blender bone name = exported bone name',
+             '# Edit the right side; lines may be removed.']
+    lines += [f'{source} = {target}' for source, target in pairs]
+    table.from_string('\n'.join(lines) + '\n')
+    return table
+
+
+_QCI_RENAME = re.compile(r'\s*\$renamebone\s+("[^"]*"|\S+)\s+("[^"]*"|\S+)', re.IGNORECASE)
+
+
+def parse_qci_renames(text):
+    """``$RenameBone old new`` lines of a QC/QCI → ``{old: new}``; a later line wins."""
+    renames = {}
+    for line in text.splitlines():
+        match = _QCI_RENAME.match(line.split('//', 1)[0])
+        if match:
+            source, target = (name.strip('"') for name in match.groups())
+            renames[source] = target
+    return renames
 
 
 class SCB_OT_NewBoneTable(bpy.types.Operator):
@@ -104,21 +144,44 @@ class SCB_OT_NewBoneTable(bpy.types.Operator):
         if settings.rig is None:
             self.report({'ERROR'}, 'Pick the rig first')
             return {'CANCELLED'}
-        table = settings.bone_table
-        existing = {}
-        if table is not None:
-            for line in table.as_string().splitlines():
-                if line.count('=') == 1 and not line.strip().startswith(('#', '//')):
-                    source, target = (part.strip() for part in line.split('='))
-                    existing[source] = target
-        else:
-            table = settings.bone_table = bpy.data.texts.new(f'{settings.rig.name} bone names')
-        lines = ['# Blender bone name = exported bone name',
-                 '# Edit the right side; lines may be removed.']
-        lines += [f'{bone.name} = {existing.get(bone.name, bone.name)}'
-                  for bone in settings.rig.data.bones]
-        table.from_string('\n'.join(lines) + '\n')
-        self.report({'INFO'}, f'{table.name}: {len(settings.rig.data.bones)} bones')
+        existing = _read_table(settings.bone_table)
+        bones = settings.rig.data.bones
+        table = _write_table(settings, [(bone.name, existing.get(bone.name, bone.name))
+                                        for bone in bones])
+        self.report({'INFO'}, f'{table.name}: {len(bones)} bones')
+        return {'FINISHED'}
+
+
+class SCB_OT_ImportQci(bpy.types.Operator, ImportHelper):
+    """Add the $RenameBone lines of a .qci to the bone rename table; bones the
+    rig doesn't have are skipped, renames already in the table are kept"""
+    bl_idname = 'sio_character.import_qci'
+    bl_label = 'Import .qci renames'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    filename_ext = '.qci'
+    filter_glob: bpy.props.StringProperty(default='*.qci;*.qc', options={'HIDDEN'})
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        if settings.rig is None:
+            self.report({'ERROR'}, 'Pick the rig first')
+            return {'CANCELLED'}
+        try:
+            text = Path(self.filepath).read_text(encoding='utf-8', errors='replace')
+        except OSError as exc:
+            self.report({'ERROR'}, f'Cannot read {self.filepath}: {exc}')
+            return {'CANCELLED'}
+        imported = parse_qci_renames(text)
+        bones = [bone.name for bone in settings.rig.data.bones]
+        renames = _read_table(settings.bone_table)
+        renames.update((source, target) for source, target in imported.items()
+                       if source in bones)
+        table = _write_table(settings, [(name, renames[name]) for name in bones
+                                        if name in renames])
+        used = len(imported.keys() & set(bones))
+        self.report({'INFO'}, f'{table.name}: {used} renames imported, '
+                              f'{len(imported) - used} skipped (not in {settings.rig.name})')
         return {'FINISHED'}
 
 
@@ -390,6 +453,6 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
             return operator(output_node=OUTPUT_NODE_NAME)
 
 
-classes = (SCB_UL_meshes, SCB_UL_materials, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_PT_meshes,
-           SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes, SCB_PT_build, SCB_OT_OpenTree,
-           SCB_OT_RunSourceIO)
+classes = (SCB_UL_meshes, SCB_UL_materials, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_OT_ImportQci,
+           SCB_PT_meshes, SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes, SCB_PT_build,
+           SCB_OT_OpenTree, SCB_OT_RunSourceIO)
