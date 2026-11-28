@@ -6,6 +6,7 @@ import bpy
 
 from sourceio_character_builder.scan import (
     mesh_shapes, scan_scene, trace_base, trace_normal)
+from sourceio_character_builder.properties import group_names
 from sourceio_character_builder.tests import fixtures
 
 
@@ -31,7 +32,7 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(self.row(s['head']).role, 'MODEL')
         self.assertEqual(self.row(s['eye']).role, 'EYE')
         self.assertEqual(self.row(s['shirt']).role, 'BODYGROUP')
-        self.assertIsNone(self.row(s['shirt']).switch_to)
+        self.assertTrue(self.row(s['shirt']).blank)
         self.assertEqual(self.row(s['head']).entry_name, 'head_x')
         self.assertEqual(self.settings.rig, s['rig'])
 
@@ -66,8 +67,7 @@ class ScanTest(unittest.TestCase):
     def test_rescan_preserves_edits(self):
         shirt = self.row(self.s['shirt'])
         shirt.entry_name = 'top'
-        self.row(self.s['head']).role = 'BODYGROUP'
-        shirt.switch_target = self.s['head'].name
+        shirt.blank = False
         head_mat = self.material_row('head')
         head_mat.shader = 'UNLIT'
         override = bpy.data.images.new('override', 4, 4)
@@ -75,7 +75,7 @@ class ScanTest(unittest.TestCase):
         bpy.data.objects.remove(self.s['eye'])
         scan_scene(self.scene)
         shirt = self.row(self.s['shirt'])
-        self.assertEqual((shirt.entry_name, shirt.switch_to), ('top', self.s['head']))
+        self.assertEqual((shirt.entry_name, shirt.blank), ('top', False))
         self.assertEqual(self.material_row('head').shader, 'UNLIT')
         self.assertEqual(self.material_row('head').base_image, override)
         self.assertEqual(len(self.settings.meshes), 3)
@@ -167,20 +167,24 @@ class ScanTest(unittest.TestCase):
                          (('BodyCurvy', False), ('Belly', True)))
         self.assertNotIn(self.s['eye'].name, shapes)
 
-    def test_switch_target_dropdown(self):
-        shirt = self.row(self.s['shirt'])
-        body = self.row(self.s['body'])
-        body.role = 'BODYGROUP'
-        shirt.switch_target = self.s['body'].name
-        self.assertEqual(shirt.switch_to, self.s['body'])
-        self.assertEqual(shirt.switch_target, self.s['body'].name)
-        self.s['body'].name = 'renamed_body'  # the link follows the object
-        self.assertEqual(shirt.switch_target, 'renamed_body')
-        shirt.switch_target = '__BLANK__'
-        self.assertIsNone(shirt.switch_to)
-        body.role = 'MODEL'
-        with self.assertRaises(TypeError):  # $model rows are not offered
-            shirt.switch_target = 'renamed_body'
+    def test_blank_is_per_group(self):
+        shirt, head, body = (self.row(self.s[key]) for key in ('shirt', 'head', 'body'))
+        head.role = body.role = 'BODYGROUP'
+        head.entry_name = 'shirt'
+        shirt.blank = False  # toggling one member sets the whole group
+        self.assertFalse(head.blank)
+        self.assertTrue(body.blank)  # another group keeps its own
+        body.entry_name = 'shirt'  # joining adopts the group's blank
+        self.assertFalse(body.blank)
+        body.entry_name = 'body_x'  # leaving: the group left behind is unchanged
+        body.blank = True
+        self.assertFalse(shirt.blank)
+
+    def test_group_name_suggestions(self):
+        shirt, head = self.row(self.s['shirt']), self.row(self.s['head'])
+        self.assertEqual(group_names(head, None, ''), [])  # a $model gets none
+        head.role = 'BODYGROUP'
+        self.assertEqual(group_names(shirt, None, ''), ['head_x', 'shirt'])
 
 
 class EyeScanTest(unittest.TestCase):

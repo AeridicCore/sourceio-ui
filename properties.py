@@ -42,43 +42,42 @@ _COMPILERS = (
 )
 
 
-_BLANK = '__BLANK__'
-# Enum item strings must stay referenced while Blender shows them, so only the
-# items callback replaces a row's cached list.
-_switch_items = {}
+def _group_rows(row, name):
+    """Other Bodygroup rows named ``name``."""
+    return [other for other in row.id_data.sio_character.meshes
+            if other.role == 'BODYGROUP' and other.entry_name == name
+            and other.as_pointer() != row.as_pointer()]
 
 
-def _choices(row):
-    """Dropdown items for ``row``: Blank plus every other bodygroup mesh."""
-    settings = row.id_data.sio_character
-    items = [(_BLANK, 'Blank', 'Switches to nothing', 'X', 0)]
-    for index, other in enumerate(settings.meshes, start=1):
-        if (other.role == 'BODYGROUP' and other.obj is not None
-                and other.as_pointer() != row.as_pointer()):
-            items.append((other.obj.name, other.entry_name or other.obj.name,
-                          f'An alternative of {other.obj.name}', 'MESH_DATA', index))
-    return items
+def group_names(row, _context, _edit_text):
+    """Name field suggestions for a Bodygroup row: every bodygroup name in use."""
+    if row.role != 'BODYGROUP':
+        return []
+    return sorted({other.entry_name for other in row.id_data.sio_character.meshes
+                   if other.role == 'BODYGROUP' and other.entry_name})
 
 
-def _switch_choices(row, _context):
-    _switch_items[row.as_pointer()] = items = _choices(row)
-    return items
+def _name_changed(row, _context):
+    """Joining a bodygroup takes on its Blank setting."""
+    if row.role == 'BODYGROUP':
+        members = _group_rows(row, row.entry_name)
+        if members and row.blank != members[0].blank:
+            row.blank = members[0].blank
 
 
-def _get_switch(row):
-    target = row.switch_to
-    return next((number for identifier, _, _, _, number in _choices(row)
-                 if target is not None and identifier == target.name), 0)
-
-
-def _set_switch(row, number):
-    identifier = next(item[0] for item in _choices(row) if item[4] == number)
-    row.switch_to = None if identifier == _BLANK else bpy.data.objects[identifier]
+def _blank_changed(row, _context):
+    """Blank belongs to the whole bodygroup: copy it to every member."""
+    if row.role == 'BODYGROUP':
+        for other in _group_rows(row, row.entry_name):
+            if other.blank != row.blank:
+                other.blank = row.blank
 
 
 def _role_changed(row, _context):
-    """A row that becomes an Eye: its materials get an eye shader (Eyes unless
+    """A row that becomes a Bodygroup joins its named group's Blank setting. A
+    row that becomes an Eye: its materials get an eye shader (Eyes unless
     already EyeRefract), and the eye is measured the first time (diameter 0)."""
+    _name_changed(row, _context)
     if row.role != 'EYE' or row.obj is None:
         return
     settings = row.id_data.sio_character
@@ -112,17 +111,12 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
     obj: PointerProperty(name='Object', type=bpy.types.Object)
     role: EnumProperty(name='Role', items=_ROLES, default='BODYGROUP', update=_role_changed)
     entry_name: StringProperty(
-        name='Name', description='Name written to the QC ($model or $bodygroup)')
-    switch_to: PointerProperty(
-        name='Switches to', type=bpy.types.Object,
-        description='Empty: switches to blank. Otherwise the mesh whose '
-                    'bodygroup this mesh is an alternative in')
-    switch_target: EnumProperty(
-        name='Switches to', items=_switch_choices, get=_get_switch, set=_set_switch,
-        description='Blank: its own bodygroup that can be switched off. '
-                    'A mesh: an alternative in that mesh\'s bodygroup')
-    blank: BoolProperty(name='Blank', default=True,
-                        description='The bodygroup can be switched to nothing')
+        name='Name', search=group_names, search_options={'SORT', 'SUGGESTION'},
+        update=_name_changed,
+        description='Name written to the QC. Bodygroup meshes sharing a name are '
+                    'the choices of one bodygroup')
+    blank: BoolProperty(name='Blank', default=True, update=_blank_changed,
+                        description='The bodygroup can also be switched to nothing')
     eye_bone: StringProperty(name='Bone', description='Bone the eyeball turns with, usually the head')
     eye_diameter: FloatProperty(name='Diameter', min=0.0, precision=4, subtype='DISTANCE',
                                 description='Eyeball diameter in Blender units')

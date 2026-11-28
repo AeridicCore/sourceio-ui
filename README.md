@@ -41,10 +41,13 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    names. Press **Scan scene**.
 2. **Meshes**: every mesh deformed by the rig, each as `$model` (always on),
    **Bodygroup** (switchable), **Eye** or **Skip**. For a bodygroup,
-   *Switches to* picks **Blank** (its own bodygroup, which can be switched
-   off) or another bodygroup mesh (it becomes an alternative in that mesh's
-   bodygroup, e.g. panties as an alternative to pants). *QC name* is the name
-   written to the QC and the mesh file name.
+   *Bodygroup name* is the group it belongs to: meshes with the same name
+   are the choices of one bodygroup (e.g. pants and panties both named
+   `pants`). The field suggests the names already in use; a new name starts
+   a new group. *Switch* lists the group's choices in mesh-list order, and
+   **Blank** adds a switched-off choice to the whole group. A choice's mesh
+   file is named after its object. For `$model` and Eye meshes, *QC name*
+   is the name written to the QC and the mesh file name.
 3. **Materials**: the VMT shader per material. The base texture and normal
    map are read from the material's Principled BSDF. A material with no
    texture gets a 32×32 texture of its base colour. VMTs and VTFs are named

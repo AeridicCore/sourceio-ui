@@ -52,8 +52,8 @@ if len(args) > 2:  # optional: an external compiler command with {game} and {qc}
     settings.compiler_command = args[2]
 rows = {row.obj.name: row for row in settings.meshes}
 # As in loona.qc: panties share the pants bodygroup, chipped ears share ears.
-rows['ReVAmped_panties1'].switch_to = bpy.data.objects['ReVAmped_pants_loona']
-rows['ReVAmped_ears_Loona_chipped'].switch_to = bpy.data.objects['ReVAmped_ears_Loona']
+rows['ReVAmped_panties1'].entry_name = rows['ReVAmped_pants_loona'].entry_name
+rows['ReVAmped_ears_Loona_chipped'].entry_name = rows['ReVAmped_ears_Loona'].entry_name
 
 # Eyes: the rows were scanned before eyes existed, so set them like a user would.
 centres = {}

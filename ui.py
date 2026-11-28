@@ -142,15 +142,17 @@ class SCB_PT_meshes(_Panel, bpy.types.Panel):
         col = layout.column()
         col.use_property_split = True
         col.label(text=row.obj.name, icon='MESH_DATA')
-        col.prop(row, 'entry_name', text='QC name')
-        if row.role == 'BODYGROUP':
-            col.prop(row, 'switch_target')
-            if row.switch_to is not None and row.switch_target == '__BLANK__':
-                col.label(text=f'{row.switch_to.name} is no longer a bodygroup: '
-                               'pick again', icon='ERROR')
-            else:
-                col.label(text='Own bodygroup, can be switched off' if row.switch_to is None
-                          else 'An alternative in that bodygroup', icon='INFO')
+        if row.role != 'BODYGROUP':
+            col.prop(row, 'entry_name', text='QC name')
+            return
+        col.prop(row, 'entry_name', text='Bodygroup name')
+        box = col.box()
+        box.label(text='Switch')
+        for member in settings.meshes:
+            if (member.role == 'BODYGROUP' and member.obj is not None
+                    and member.entry_name == row.entry_name):
+                box.label(text=member.obj.name, icon='MESH_DATA')
+        box.prop(row, 'blank', text='Blank')
 
 
 class SCB_PT_materials(_Panel, bpy.types.Panel):
