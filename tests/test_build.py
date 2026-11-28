@@ -385,6 +385,12 @@ class BoneRenameTest(_EyeScene):
         self.assertEqual(lines, ['root = base', 'DEF-head = bip_head', 'DEF-eye.L = bip_eye_L'])
         self.assertIn('$attachment "eyes" "bip_head"', self.qc())
 
+    def test_import_qci_saved_with_bom(self):
+        qci = Path(self.tmp.name) / 'bom.qci'
+        qci.write_text('$RenameBone DEF-head bip_head\n', encoding='utf-8-sig')
+        bpy.ops.sio_character.import_qci(filepath=str(qci))
+        self.assertIn('DEF-head = bip_head', self.settings.bone_table.as_string())
+
 
 if __name__ == '__main__':
     unittest.main()

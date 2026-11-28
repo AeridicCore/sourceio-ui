@@ -168,7 +168,7 @@ class SCB_OT_ImportQci(bpy.types.Operator, ImportHelper):
             self.report({'ERROR'}, 'Pick the rig first')
             return {'CANCELLED'}
         try:
-            text = Path(self.filepath).read_text(encoding='utf-8', errors='replace')
+            text = Path(self.filepath).read_text(encoding='utf-8-sig', errors='replace')
         except OSError as exc:
             self.report({'ERROR'}, f'Cannot read {self.filepath}: {exc}')
             return {'CANCELLED'}
