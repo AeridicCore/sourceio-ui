@@ -1,9 +1,7 @@
 """Mesh rows → ``$model`` entries and ``$bodygroup`` blocks (pure, no ``bpy``).
 
-A ``BODYGROUP`` row whose ``switch_to`` is blank owns a bodygroup named after
-it, with choices *[itself, blank]*. A row switching to another row joins that
-row's bodygroup (following chains to the owner), after the owner and before
-the blank choice.
+``BODYGROUP`` rows sharing a name form one bodygroup of that name; its choices
+are the rows in row order, then blank if the group's first row allows it.
 """
 
 import re
@@ -17,63 +15,55 @@ _NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
 
 @dataclass(frozen=True)
 class MeshRow:
-    """One scanned mesh: ``key`` is the object name, ``switch_to`` a key or ''."""
+    """One scanned mesh: ``key`` is the object name; ``name`` the QC name, or
+    the bodygroup name for a ``BODYGROUP`` row; ``blank`` its group's blank choice."""
     key: str
     name: str
     role: str
-    switch_to: str
+    blank: bool = True
+
+    @property
+    def file(self) -> str:
+        """Mesh file name: a bodygroup choice's comes from its object, as the
+        QC name is shared by the whole group."""
+        return default_entry_name(self.key) if self.role == 'BODYGROUP' else self.name
 
 
 @dataclass(frozen=True)
 class Parts:
-    """Resolved QC structure; blank is implied as each bodygroup's last choice."""
+    """Resolved QC structure: bodygroups are ``(name, choices, blank)``."""
     models: tuple[MeshRow, ...]
-    bodygroups: tuple[tuple[str, tuple[MeshRow, ...]], ...]
+    bodygroups: tuple[tuple[str, tuple[MeshRow, ...], bool], ...]
 
 
 def resolve_parts(rows: Sequence[MeshRow]) -> Parts:
     """Group ``rows`` into model entries and bodygroups; raises :class:`PlanError`."""
-    by_key = {row.key: row for row in rows}
-
-    def owner(row: MeshRow) -> MeshRow:
-        seen = [row.key]
-        while row.switch_to:
-            target = by_key.get(row.switch_to)
-            if target is None or target.role != 'BODYGROUP':
-                state = 'missing' if target is None else target.role
-                raise PlanError(f'{row.name!r} switches to {row.switch_to!r}, '
-                                f'which is {state}, not a bodygroup')
-            if target.key in seen:
-                raise PlanError(f'Bodygroup switch loop: {" -> ".join(seen)}')
-            seen.append(target.key)
-            row = target
-        return row
-
-    models = tuple(row for row in rows if row.role == 'MODEL')
+    exported = [row for row in rows if row.role != 'SKIP']
     groups: dict[str, list[MeshRow]] = {}
-    for row in rows:
+    for row in exported:
         if row.role == 'BODYGROUP':
-            groups.setdefault(owner(row).key, [])
-    for row in rows:
-        if row.role == 'BODYGROUP':
-            choices = groups[owner(row).key]
-            if row.key == owner(row).key:
-                choices.insert(0, row)
-            else:
-                choices.append(row)
-    bodygroups = tuple((by_key[key].name, tuple(choices))
-                       for key, choices in groups.items())
+            groups.setdefault(row.name, []).append(row)
 
-    # Every exported row's name is a QC name or a mesh file name (or both).
-    seen: set[str] = set()
-    for name in [row.name for row in rows if row.role != 'SKIP']:
+    # QC names: one per $model / eye row and one per bodygroup.
+    qc_names = [row.name for row in exported if row.role != 'BODYGROUP'] + list(groups)
+    for name in qc_names:
         if not _NAME.match(name):
             raise PlanError(f'{name!r} is not a valid name: use letters, '
                             'digits, "_", "." and "-", starting with a letter '
                             'or digit')
-        if name in seen:
+    for name in set(qc_names):
+        if qc_names.count(name) > 1:
             raise PlanError(f'Name {name!r} is used twice')
-        seen.add(name)
+    files: dict[str, str] = {}
+    for row in exported:
+        if row.file in files:
+            raise PlanError(f'{files[row.file]} and {row.key} both export as '
+                            f'{row.file!r}: rename one of the objects')
+        files[row.file] = row.key
+
+    models = tuple(row for row in exported if row.role == 'MODEL')
+    bodygroups = tuple((name, tuple(choices), choices[0].blank)
+                       for name, choices in groups.items())
     return Parts(models, bodygroups)
 
 

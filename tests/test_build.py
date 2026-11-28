@@ -130,9 +130,23 @@ class BuildTest(unittest.TestCase):
         solids = [i.name for i in bpy.data.images if i.name.endswith('_solid')]
         self.assertEqual(sorted(solids), ['eyelashes_solid', 'shirt_loona_solid'])
 
+    def test_bodygroup_without_blank(self):
+        next(r for r in self.settings.meshes if r.obj == self.s['shirt']).blank = False
+        qc = plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
+        self.assertRegex(qc, r'\$bodygroup "shirt"\s*\{\s*studio "[^"]*shirt[^"]*"\s*\}')
+
+    def test_meshes_sharing_a_name_form_one_bodygroup(self):
+        rows = {r.obj: r for r in self.settings.meshes}
+        rows[self.s['head']].role = 'BODYGROUP'
+        rows[self.s['head']].entry_name = 'shirt'
+        qc = plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
+        self.assertRegex(qc, r'\$bodygroup "shirt"\s*\{\s*studio "[^"]*head_x[^"]*"\s*'
+                             r'studio "[^"]*shirt[^"]*"\s*blank\s*\}')
+        self.assertNotIn('$bodygroup "head_x"', qc)
+
     def test_plan_error_writes_nothing(self):
         shirt = next(r for r in self.settings.meshes if r.obj == self.s['shirt'])
-        shirt.switch_to = self.s['eye']
+        shirt.entry_name = 'my shirt'
         with self.assertRaises(PlanError):
             build_tree(self.scene)
         self.assertFalse(bpy.data.node_groups)

@@ -121,6 +121,8 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
         name='Switches to', items=_switch_choices, get=_get_switch, set=_set_switch,
         description='Blank: its own bodygroup that can be switched off. '
                     'A mesh: an alternative in that mesh\'s bodygroup')
+    blank: BoolProperty(name='Blank', default=True,
+                        description='The bodygroup can be switched to nothing')
     eye_bone: StringProperty(name='Bone', description='Bone the eyeball turns with, usually the head')
     eye_diameter: FloatProperty(name='Diameter', min=0.0, precision=4, subtype='DISTANCE',
                                 description='Eyeball diameter in Blender units')

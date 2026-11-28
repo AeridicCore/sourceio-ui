@@ -267,9 +267,7 @@ def build_tree(scene):
     """
     settings = scene.sio_character
     rows = [row for row in settings.meshes if row.obj is not None]
-    parts = resolve_parts([MeshRow(r.obj.name, r.entry_name, r.role,
-                                   r.switch_to.name if r.switch_to else '')
-                           for r in rows])
+    parts = resolve_parts([MeshRow(r.obj.name, r.entry_name, r.role, r.blank) for r in rows])
     if not parts.models:
         raise PlanError('Set at least one mesh to $model')
     flex = plan_flex(mesh_shapes(rows))
@@ -315,7 +313,7 @@ def build_tree(scene):
 
     def geometry(row, y):
         node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],
-                     basename=row.name)
+                     basename=row.file)
         node.rig = settings.rig
         return node.outputs['Geometry']
 
@@ -330,7 +328,7 @@ def build_tree(scene):
     for row, material, centre, side in eyes:
         entry = _node(tree, 'SourceIOModelEntryNode', (300, y), entry_name=row.entry_name,
                       directive='MODEL')
-        tree.links.new(geometry(MeshRow(row.obj.name, row.entry_name, 'EYE', ''), y),
+        tree.links.new(geometry(MeshRow(row.obj.name, row.entry_name, 'EYE'), y),
                        entry.inputs['Geometry'])
         eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
                         bone=row.eye_bone, position=centre, diameter=row.eye_diameter,
@@ -342,11 +340,13 @@ def build_tree(scene):
     _link_in_order(tree, entries, output.inputs['Models'])
 
     groups = []
-    for name, choices in parts.bodygroups:
+    for name, choices, blank in parts.bodygroups:
         group = _node(tree, 'SourceIOPropBodygroupNode', (300, y), bodygroup_name=name)
         sockets = [geometry(row, y - 200 * index) for index, row in enumerate(choices)]
-        blank = _node(tree, 'SourceIOPropBlankNode', (0, y - 200 * len(choices)))
-        _link_in_order(tree, sockets + [blank.outputs['Blank']], group.inputs['Choices'])
+        if blank:
+            sockets.append(_node(tree, 'SourceIOPropBlankNode',
+                                 (0, y - 200 * len(choices))).outputs['Blank'])
+        _link_in_order(tree, sockets, group.inputs['Choices'])
         groups.append(group.outputs['Bodygroup'])
         y -= 200 * (len(choices) + 1) + 50
     _link_in_order(tree, groups, output.inputs['Bodygroups'])
