@@ -30,6 +30,7 @@ def _eye_materials(settings):
 def draw_eye_shader(layout, material_row):
     """The only two shader choices for an eye: Eyes and EyeRefract."""
     row = layout.row(align=True)
+    row.use_property_split = False  # else each choice draws as "label: toggle"
     row.prop_enum(material_row, 'shader', 'EYES')
     row.prop_enum(material_row, 'shader', 'EYEREFRACT')
 
