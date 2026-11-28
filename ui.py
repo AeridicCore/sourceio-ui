@@ -95,6 +95,9 @@ class SCB_UL_choices(bpy.types.UIList):
         layout.active = row is not None and row.role == 'BODYGROUP'
         layout.label(text=item.obj.name, icon='MESH_DATA')
 
+    def draw_filter(self, context, layout):
+        """No filter or sort options: the list must show the exported order."""
+
 
 class SCB_MT_add_choice(bpy.types.Menu):
     """$bodygroup meshes not in a bodygroup yet."""

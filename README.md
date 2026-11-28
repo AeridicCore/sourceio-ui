@@ -51,10 +51,12 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    **+** adds a `$bodygroup` mesh that is in no bodygroup yet, **−** takes
    one out, and with two or more choices the arrows reorder them; the first
    is the one SFM shows by default. **Blank** adds a switched-off choice
-   last. Scan puts each new `$bodygroup` mesh in a bodygroup of its own, so
-   single-mesh bodygroups need no clicks; delete those to regroup. A
-   choice's mesh file is named after its object. Empty bodygroups are not
-   written; Build refuses a `$bodygroup` mesh that is in none.
+   last. Scan puts every `$bodygroup` mesh that is in no bodygroup into the
+   bodygroup named after it (created if needed), so single-mesh bodygroups
+   need no clicks; to regroup, remove the mesh from its bodygroup and add it
+   to another. A choice's mesh file is named after its object. Empty
+   bodygroups are not written; Build refuses a `$bodygroup` mesh that is in
+   none.
 3. **Materials**: the VMT shader per material. The base texture and normal
    map are read from the material's Principled BSDF. A material with no
    texture gets a 32×32 texture of its base colour. VMTs and VTFs are named
