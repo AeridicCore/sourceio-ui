@@ -230,8 +230,9 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
                 col.label(text='Press Scan scene', icon='ERROR')
                 continue
             split = col.split(factor=0.4)
-            split.alignment = 'RIGHT'
-            split.label(text='Shader')
+            label = split.row()
+            label.alignment = 'RIGHT'
+            label.label(text='Shader')
             draw_eye_shader(split, material_row)
             col.prop(material_row, 'iris_image')
             col.operator('sio_character.bake_iris',

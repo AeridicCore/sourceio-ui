@@ -27,14 +27,18 @@ enable it in the preferences.
 
 Open the **SFM Export** tab in the 3D Viewport sidebar (N).
 
-1. **Character**: pick the rig (detected automatically), set the model
+1. **Model Setup**: pick the rig (detected automatically), set the model
    path (`models/.../name.mdl`), the material folder under `materials/`, the
    content root (receives QC and meshes) and the game root (the folder with
    `gameinfo.txt`). Scale defaults to 39.37 (Blender metres to SFM units).
    *Compiler* picks SourceIO's backend; *Custom command* takes a command such
    as `"C:/…/SourceFilmmaker/game/bin/studiomdl.exe" -nop4 -game {game} {qc}`
    and *Blender Source Tools* the folder containing `studiomdl.exe`.
-   Press **Scan scene**.
+   *Bone renames* is optional: a Text of `Blender name = exported name`
+   lines (SourceIO's bone rename table; `$RenameBone` QCI lines need
+   converting to that form). The button next to it fills the Text with
+   every bone of the rig, keeping renames already in it; edit the right-hand
+   names. Press **Scan scene**.
 2. **Meshes**: every mesh deformed by the rig, each as `$model` (always on),
    **Bodygroup** (switchable), **Eye** or **Skip**. For a bodygroup,
    *Switches to* picks **Blank** (its own bodygroup, which can be switched
@@ -49,21 +53,27 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    colours, so only the first image is exported.
 4. **Eyes**: meshes made only of eye materials become **Eye** (a merged
    mesh mixing eye and other materials stays Skip). Each eye is its own
-   `$model` with an `eyeball`, using the dx8 **Eyes** shader:
+   `$model` with an `eyeball`. The shader is **Eyes** (dx8, the default) or
+   **EyeRefract**; eye materials offer no other choice:
    - *Iris texture*: the image found in the eye material, or **Bake from
      material**, which renders the eye straight from the front (the view
      Source projects onto the eye), so procedural and parallax irises work.
-     It saves the file first, uses CPU Cycles in a temporary scene and
-     doesn't change your mesh or material. It takes the colour from the
-     material's Principled BSDF Base Color.
-   - *Eyeball colour/texture*: the rest of the eye, white by default.
+     Everything around the eye takes the colour of the eye's edge, so the
+     texture has no transparent area. It saves the file first, uses CPU
+     Cycles in a temporary scene and doesn't change your mesh or material.
+     It takes the colour from the material's Principled BSDF Base Color.
+   - *Eyeball colour/texture* (Eyes only): the rest of the eye, white by
+     default. EyeRefract has no base texture; its `$eyeballradius` is set
+     from the eye's diameter.
    - The eye's centre is the median of its **selected vertices**, read before
      modifiers (a lattice doesn't move it): select the eyeball's vertices in
      Edit Mode and Build again to move it. *Bone* is the eye bone's parent
      (usually the head), *Diameter* is measured from the mesh, *Iris size* is
      the width the iris picture covers.
    - With both eyes, Build adds the `"eyes"` attachment halfway between them
-     (facing forward) and `$eyeposition`, which SFM's viewTarget uses.
+     (facing forward) and `$eyeposition`. **SFM viewTarget does not work
+     yet:** it also needs the `eyes_updown` / `eyes_rightleft` flex
+     controllers, which SourceIO can't write yet (see `docs/backlog.md`).
    - Model scale is applied by SourceIO; never add `$scale` yourself.
 5. **Flexes**: how many sliders and flex controllers the model will have.
    Muting a shape key is how you leave a flex out: a name muted on any mesh
@@ -96,9 +106,10 @@ the nodes.
 
 ## Not done yet
 
+- viewTarget eye controllers (waiting on SourceIO, see `docs/backlog.md`).
 - `eyelid` flexes, `$proceduralbones`, jigglebones, other attachments,
-  hitboxes, skins, LODs and bone renames. Add them in the node tree with
-  SourceIO's own nodes after building (they are replaced on the next Build).
+  hitboxes, skins and LODs. Add them in the node tree with SourceIO's own
+  nodes after building (they are replaced on the next Build).
 
 ## Tests
 
