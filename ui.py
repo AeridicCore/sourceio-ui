@@ -20,6 +20,20 @@ def _exported_materials(settings):
             for slot in row.obj.material_slots if slot.material}
 
 
+def _eye_materials(settings):
+    """Materials of Eye meshes: they only take the Eyes or EyeRefract shader."""
+    return {slot.material for row in settings.meshes
+            if row.obj is not None and row.role == 'EYE'
+            for slot in row.obj.material_slots if slot.material}
+
+
+def draw_eye_shader(layout, material_row):
+    """The only two shader choices for an eye: Eyes and EyeRefract."""
+    row = layout.row(align=True)
+    row.prop_enum(material_row, 'shader', 'EYES')
+    row.prop_enum(material_row, 'shader', 'EYEREFRACT')
+
+
 class SCB_UL_meshes(bpy.types.UIList):
     """Mesh rows: object, role, QC name."""
 
@@ -42,7 +56,10 @@ class SCB_UL_materials(bpy.types.UIList):
         layout.active = item.mat in _exported_materials(data)
         row = layout.row(align=True)
         row.label(text=item.mat.name, icon='ERROR' if item.needs_check else 'MATERIAL')
-        row.prop(item, 'shader', text='')
+        if item.mat in _eye_materials(data):
+            draw_eye_shader(row, item)
+        else:
+            row.prop(item, 'shader', text='')
 
 
 class _Panel:
@@ -51,23 +68,57 @@ class _Panel:
     bl_category = 'SFM Export'
 
 
-class SCB_PT_character(_Panel, bpy.types.Panel):
-    """Paths, rig, scale and the Scan button."""
-    bl_label = 'Character'
+class SCB_PT_setup(_Panel, bpy.types.Panel):
+    """Rig, bone names, where the model goes, how it compiles; and the Scan button."""
+    bl_label = 'Model Setup'
 
     def draw(self, context):
         settings = context.scene.sio_character
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
-        for name in ('rig', 'model_path', 'material_dir', 'content_root',
-                     'game_root', 'model_scale', 'compiler'):
+        layout.prop(settings, 'rig')
+        row = layout.row(align=True)
+        row.prop(settings, 'bone_table')
+        row.operator('sio_character.new_bone_table', text='', icon='FILE_REFRESH')
+        for name in ('model_path', 'material_dir', 'content_root', 'game_root',
+                     'model_scale', 'compiler'):
             layout.prop(settings, name)
         if settings.compiler == 'COMMAND':
             layout.prop(settings, 'compiler_command')
         elif settings.compiler == 'STUDIOMDL':
             layout.prop(settings, 'bst_engine_root')
         layout.operator('sio_character.scan', icon='VIEWZOOM')
+
+
+class SCB_OT_NewBoneTable(bpy.types.Operator):
+    """Fill the bone rename table with every bone of the rig, each keeping its
+    name; existing renames are kept. Edit the right-hand names afterwards"""
+    bl_idname = 'sio_character.new_bone_table'
+    bl_label = 'Bone table from rig'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        if settings.rig is None:
+            self.report({'ERROR'}, 'Pick the rig first')
+            return {'CANCELLED'}
+        table = settings.bone_table
+        existing = {}
+        if table is not None:
+            for line in table.as_string().splitlines():
+                if line.count('=') == 1 and not line.strip().startswith(('#', '//')):
+                    source, target = (part.strip() for part in line.split('='))
+                    existing[source] = target
+        else:
+            table = settings.bone_table = bpy.data.texts.new(f'{settings.rig.name} bone names')
+        lines = ['# Blender bone name = exported bone name',
+                 '# Edit the right side; lines may be removed.']
+        lines += [f'{bone.name} = {existing.get(bone.name, bone.name)}'
+                  for bone in settings.rig.data.bones]
+        table.from_string('\n'.join(lines) + '\n')
+        self.report({'INFO'}, f'{table.name}: {len(settings.rig.data.bones)} bones')
+        return {'FINISHED'}
 
 
 class SCB_PT_meshes(_Panel, bpy.types.Panel):
@@ -178,17 +229,20 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
             if material_row is None:
                 col.label(text='Press Scan scene', icon='ERROR')
                 continue
-            col.prop(material_row, 'shader')
-            if material_row.shader == 'EYES':
-                col.prop(material_row, 'iris_image')
-                col.operator('sio_character.bake_iris',
-                             icon='RENDER_STILL').object_name = row.obj.name
-                col.prop(row, 'iris_size')
+            split = col.split(factor=0.4)
+            split.alignment = 'RIGHT'
+            split.label(text='Shader')
+            draw_eye_shader(split, material_row)
+            col.prop(material_row, 'iris_image')
+            col.operator('sio_character.bake_iris',
+                         icon='RENDER_STILL').object_name = row.obj.name
+            col.prop(row, 'iris_size')
+            if material_row.shader == 'EYES':  # EyeRefract has no eyeball base texture
                 col.prop(material_row, 'base_image', text='Eyeball texture')
                 if material_row.base_image is None:
                     col.prop(material_row, 'base_color', text='Eyeball colour')
-                if material_row.iris_image is None:
-                    col.label(text='No iris texture: pick one or bake it', icon='ERROR')
+            if material_row.iris_image is None:
+                col.label(text='No iris texture: pick one or bake it', icon='ERROR')
             box.label(text='Centre: median of the selected vertices (before modifiers)',
                       icon='INFO')
         layout.prop(settings, 'eyes_attachment')
@@ -332,6 +386,6 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
             return operator(output_node=OUTPUT_NODE_NAME)
 
 
-classes = (SCB_UL_meshes, SCB_UL_materials, SCB_PT_character, SCB_PT_meshes,
+classes = (SCB_UL_meshes, SCB_UL_materials, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_PT_meshes,
            SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes, SCB_PT_build, SCB_OT_OpenTree,
            SCB_OT_RunSourceIO)

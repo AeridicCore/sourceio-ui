@@ -237,6 +237,16 @@ class EyeScanTest(unittest.TestCase):
         row.role, row.role = 'SKIP', 'EYE'  # existing settings are kept
         self.assertEqual(row.eye_bone, 'root')
 
+    def test_switching_to_eye_sets_an_eye_shader(self):
+        # Eyes are always Eyes (default) or EyeRefract.
+        row, material = self.row(self.s['eye_l']), self.material_row('eyeball_l')
+        row.role, material.shader = 'SKIP', 'VERTEXLIT'
+        row.role = 'EYE'
+        self.assertEqual(material.shader, 'EYES')
+        row.role, material.shader = 'SKIP', 'EYEREFRACT'
+        row.role = 'EYE'
+        self.assertEqual(material.shader, 'EYEREFRACT')  # an eye shader is kept
+
 
 if __name__ == '__main__':
     unittest.main()

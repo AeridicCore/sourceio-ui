@@ -77,23 +77,32 @@ def _set_switch(row, number):
 
 
 def _role_changed(row, _context):
-    """Measure the eye the first time a row becomes an Eye (diameter still 0)."""
-    if row.role != 'EYE' or row.obj is None or row.eye_diameter:
+    """A row that becomes an Eye: its materials get an eye shader (Eyes unless
+    already EyeRefract), and the eye is measured the first time (diameter 0)."""
+    if row.role != 'EYE' or row.obj is None:
         return
-    rig = row.id_data.sio_character.rig
+    settings = row.id_data.sio_character
+    for material_row in settings.materials:
+        if (material_row.shader not in ('EYES', 'EYEREFRACT')
+                and any(slot.material == material_row.mat for slot in row.obj.material_slots)):
+            material_row.shader = 'EYES'
+    if row.eye_diameter:
+        return
     centre = eye_centre(row.obj)
-    row.eye_bone = row.eye_bone or eye_bone(row.obj, rig)
+    row.eye_bone = row.eye_bone or eye_bone(row.obj, settings.rig)
     row.eye_diameter = eye_diameter(row.obj, centre)
-    row.iris_size = row.iris_size or iris_coverage(row.obj, centre, rig)
+    row.iris_size = row.iris_size or iris_coverage(row.obj, centre, settings.rig)
 
 
 def _shader_changed(row, _context):
-    """Switching to Eyes: the material's picture becomes the iris, the eyeball white.
-    Switching away from Eyes undoes that, so a mistaken switch costs nothing."""
-    if row.shader == 'EYES' and row.iris_image is None:
+    """Switching to an eye shader (Eyes, EyeRefract): the material's picture
+    becomes the iris and the eyeball white. Switching back to a non-eye shader
+    undoes that, so a mistaken switch costs nothing."""
+    eye = row.shader in ('EYES', 'EYEREFRACT')
+    if eye and row.iris_image is None:
         row.iris_image, row.base_image = row.base_image, None
         row.base_color, row.needs_check = (1.0, 1.0, 1.0, 1.0), False
-    elif row.shader != 'EYES' and row.iris_image is not None and row.base_image is None:
+    elif not eye and row.iris_image is not None and row.base_image is None:
         row.base_image, row.base_color, row.needs_check = trace_base(row.mat)
         row.iris_image = None
 
@@ -155,6 +164,10 @@ def _is_armature(_self, obj):
 class SCB_Settings(bpy.types.PropertyGroup):
     """Everything the Build step needs, stored on the scene."""
     rig: PointerProperty(name='Rig', type=bpy.types.Object, poll=_is_armature)
+    bone_table: PointerProperty(
+        name='Bone renames', type=bpy.types.Text,
+        description="Text with 'Blender name = exported name' lines (SourceIO's bone "
+                    'rename table); empty: bones keep their names')
     model_path: StringProperty(name='Model path', default='models/character.mdl',
                                description='Path of the compiled .mdl, starting with models/')
     material_dir: StringProperty(name='Material folder', default='models/character',

@@ -169,7 +169,9 @@ EYEBALL = re.compile(r'eyeball "(\w+)" "([^"]+)" ' + ' '.join([NUMBER] * 3)
 SCALE = 39.37
 
 
-class EyeBuildTest(unittest.TestCase):
+class _EyeScene(unittest.TestCase):
+    """Built eye scene and helpers; no tests of its own."""
+
     def setUp(self):
         self.s = fixtures.make_eye_scene()
         self.scene = bpy.context.scene
@@ -200,6 +202,14 @@ class EyeBuildTest(unittest.TestCase):
         for a, b in zip(got, want):
             self.assertAlmostEqual(float(a), b, places=places)
 
+    def _refuses(self, needle):
+        with self.assertRaises(PlanError) as ctx:
+            build_tree(self.scene)
+        self.assertIn(needle, str(ctx.exception))
+        self.assertFalse(bpy.data.node_groups)
+
+
+class EyeBuildTest(_EyeScene):
     def test_eyeball_lines_are_scaled(self):
         eyes = {m[0]: m for m in EYEBALL.findall(self.qc())}
         self.assertEqual(set(eyes), {'lefteye', 'righteye'})
@@ -242,12 +252,6 @@ class EyeBuildTest(unittest.TestCase):
         iris = vmt.inputs['Iris texture'].links[0].from_node
         self.assertEqual(iris.vtf_name, 'models/test/eyeball_l_iris.vtf')
         self.assertEqual(iris.inputs['Texture'].links[0].from_node.image.name, 'pupil_l.png')
-
-    def _refuses(self, needle):
-        with self.assertRaises(PlanError) as ctx:
-            build_tree(self.scene)
-        self.assertIn(needle, str(ctx.exception))
-        self.assertFalse(bpy.data.node_groups)
 
     def test_refuses_eye_without_iris(self):
         self.material_row('eyeball_l').iris_image = None
@@ -308,6 +312,52 @@ class EyeBuildTest(unittest.TestCase):
         eyes = {m[0]: m for m in EYEBALL.findall(plan_model(tree.nodes[OUTPUT_NODE_NAME]).qc_text)}
         self.assertAlmostEqual(float(eyes['lefteye'][8]),
                                self.row(self.s['eye_l']).iris_size * 100.0, places=3)
+
+    def test_eyerefract_textures_and_radius(self):
+        self.material_row('eyeball_l').shader = 'EYEREFRACT'
+        tree = build_tree(self.scene)
+        vmt = next(n for n in nodes_of(tree, 'SourceIOEyeRefractVMTNode') if n.mat.name == 'eyeball_l')
+        iris = vmt.inputs['Iris texture'].links[0].from_node
+        self.assertEqual(iris.vtf_name, 'models/test/eyeball_l_iris.vtf')
+        self.assertEqual(iris.inputs['Texture'].links[0].from_node.image.name, 'pupil_l.png')
+        self.assertFalse([n for n in nodes_of(tree, 'SourceIOVTFOutputNode')
+                          if n.vtf_name == 'models/test/eyeball_l.vtf'])  # no eyeball base
+        self.assertAlmostEqual(vmt.eyeball_radius, self.row(self.s['eye_l']).eye_diameter * SCALE / 2,
+                               places=4)
+
+    def test_refuses_eyerefract_without_iris(self):
+        self.material_row('eyeball_l').shader = 'EYEREFRACT'
+        self.material_row('eyeball_l').iris_image = None
+        self._refuses('Eye.L')
+
+
+class BoneRenameTest(_EyeScene):
+    """Bone rename table: the SourceIO node, fed from a Text."""
+
+    def test_renames_reach_the_qc(self):
+        table = bpy.data.texts.new('bones')
+        table.write('# Blender bone name = exported bone name\nDEF-head = bip_head\n')
+        self.settings.bone_table = table
+        qc = self.qc()
+        self.assertIn('$attachment "eyes" "bip_head"', qc)
+        self.assertEqual({m[1] for m in EYEBALL.findall(qc)}, {'bip_head'})
+
+    def test_refuses_a_broken_table(self):
+        table = bpy.data.texts.new('bones')
+        table.write('DEF-head bip_head\n')
+        self.settings.bone_table = table
+        self._refuses('line 1')
+
+    def test_new_table_from_rig_keeps_existing_renames(self):
+        bpy.ops.sio_character.new_bone_table()
+        table = self.settings.bone_table
+        lines = [line for line in table.as_string().splitlines() if line and not line.startswith('#')]
+        self.assertEqual(lines, ['root = root', 'DEF-head = DEF-head', 'DEF-eye.L = DEF-eye.L',
+                                 'DEF-eye.R = DEF-eye.R'])
+        table.from_string(table.as_string().replace('DEF-head = DEF-head', 'DEF-head = bip_head'))
+        bpy.ops.sio_character.new_bone_table()
+        self.assertIs(self.settings.bone_table, table)
+        self.assertIn('DEF-head = bip_head', table.as_string())
 
 
 if __name__ == '__main__':

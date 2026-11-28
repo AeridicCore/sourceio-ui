@@ -123,20 +123,24 @@ def _texture_chain(tree, image, vtf_name, target, y, flip_green=False, is_normal
     tree.links.new(vtf.outputs['VTF'], target)
 
 
+EYE_SHADERS = ('EYES', 'EYEREFRACT')
+
+
 def _build_material(tree, row, material_dir, y):
     name = row.mat.name
     vmt = _node(tree, SHADER_NODE[row.shader], (900, y), vmt_path=vmt_path(material_dir, name))
     vmt.mat = row.mat
-    base_input = vmt.inputs.get('Base texture') or vmt.inputs.get('Iris texture')
+    if row.shader in EYE_SHADERS:
+        _texture_chain(tree, row.iris_image, vtf_path(material_dir, name, '_iris'),
+                       vmt.inputs['Iris texture'], y - 220)
+    if row.shader == 'EYEREFRACT':
+        return vmt  # iris, cornea and occlusion maps only; there is no base texture
     _texture_chain(tree, row.base_image or _solid_image(row), vtf_path(material_dir, name),
-                   base_input, y)
+                   vmt.inputs['Base texture'], y)
     normal_input = vmt.inputs.get('Normal texture')
     if row.normal_image is not None and normal_input is not None:
         _texture_chain(tree, row.normal_image, vtf_path(material_dir, name, '_n'),
                        normal_input, y - 220, flip_green=row.flip_green, is_normal=True)
-    if row.shader == 'EYES':
-        _texture_chain(tree, row.iris_image, vtf_path(material_dir, name, '_iris'),
-                       vmt.inputs['Iris texture'], y - 220)
     return vmt
 
 
@@ -151,9 +155,9 @@ def _plan_eyes(rows, material_rows, rig):
         if material is None:
             raise PlanError(f'{obj.name}: an eye needs a material')
         material_row = material_rows[material]
-        if material_row.shader not in ('EYES', 'EYEREFRACT'):
-            raise PlanError(f'{obj.name}: set material {material.name} to Eyes')
-        if material_row.shader == 'EYES' and material_row.iris_image is None:
+        if material_row.shader not in EYE_SHADERS:
+            raise PlanError(f'{obj.name}: set material {material.name} to Eyes or EyeRefract')
+        if material_row.iris_image is None:
             raise PlanError(f'{obj.name}: no iris texture for {material.name}; pick one or '
                             'press Bake from material in the Eyes panel')
         if rig is None or row.eye_bone not in rig.data.bones:
@@ -219,7 +223,8 @@ def _iris_value(row, settings):
 
 def apply_output_settings(output, settings):
     """Copy paths, scale and compiler settings onto the model output node, and
-    the scaled iris size onto each eyeball, so a new scale reaches every value."""
+    the scale-dependent eye values onto the eye nodes, so a new scale reaches
+    every value (Run calls this too)."""
     output.model_path = settings.model_path
     output.content_root = settings.content_root
     output.game_root = settings.game_root
@@ -228,14 +233,30 @@ def apply_output_settings(output, settings):
     output.compiler_command = settings.compiler_command
     output.bst_engine_root = settings.bst_engine_root
     eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
-    for node in output.id_data.nodes:
-        if node.bl_idname != 'SourceIOEyeballNode':
+    nodes = output.id_data.nodes
+    for node in nodes:
+        if node.bl_idname != 'SourceIOEyeballNode' or node.material is None:
             continue
-        row = next((r for r in eyes if node.material is not None
-                    and any(slot.material == node.material for slot in r.obj.material_slots)),
+        row = next((r for r in eyes
+                    if any(slot.material == node.material for slot in r.obj.material_slots)),
                    None)
-        if row is not None:
-            node.pupil_scale = _iris_value(row, settings)
+        if row is None:
+            continue
+        node.pupil_scale = _iris_value(row, settings)
+        for vmt in nodes:
+            if vmt.bl_idname == 'SourceIOEyeRefractVMTNode' and vmt.mat == node.material:
+                vmt.eyeball_radius = row.eye_diameter * settings.model_scale / 2
+
+
+def _check_bone_table(table):
+    """Raise :class:`PlanError` when SourceIO would reject the rename table."""
+    prop_qc = sourceio_module('source1.model_export.prop_qc')
+    if table is None or prop_qc is None:
+        return
+    try:
+        prop_qc.parse_bone_table(table.as_string())
+    except ValueError as exc:
+        raise PlanError(f'Bone rename table {table.name}: {exc}') from exc
 
 
 def build_tree(scene):
@@ -261,10 +282,11 @@ def build_tree(scene):
         raise PlanError(f'Scan again: new materials {", ".join(unscanned)}')
     eyes = _plan_eyes(rows, material_rows, settings.rig)
     no_iris = [m.name for m in used
-               if material_rows[m].shader == 'EYES' and material_rows[m].iris_image is None]
+               if material_rows[m].shader in EYE_SHADERS and material_rows[m].iris_image is None]
     if no_iris:
-        raise PlanError(f'{", ".join(no_iris)}: the Eyes shader needs an iris texture; pick one '
+        raise PlanError(f'{", ".join(no_iris)}: eye shaders need an iris texture; pick one '
                         'in Materials, or use another shader')
+    _check_bone_table(settings.bone_table)
 
     # Planning succeeded: from here on data is written.
     objects = {obj.name: obj for obj in exported}
@@ -276,7 +298,9 @@ def build_tree(scene):
 
     output = _node(tree, 'SourceIOPropModelNode', (1500, 0),
                    name=OUTPUT_NODE_NAME, geometry_format='DMX')
-    apply_output_settings(output, settings)
+    if settings.bone_table is not None:
+        renames = _node(tree, 'SourceIOBoneRenameNode', (1200, -500), table=settings.bone_table)
+        tree.links.new(renames.outputs['Bone names'], output.inputs['Bone names'])
     if settings.eyes_attachment and len(eyes) == 2:
         bone = eyes[0][0].eye_bone
         centres = [centre for _, _, centre, _ in eyes]
@@ -310,8 +334,7 @@ def build_tree(scene):
                        entry.inputs['Geometry'])
         eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
                         bone=row.eye_bone, position=centre, diameter=row.eye_diameter,
-                        z_angle=row.iris_angle,
-                        pupil_scale=_iris_value(row, settings))
+                        z_angle=row.iris_angle)
         eyeball.armature, eyeball.material = settings.rig, material
         tree.links.new(eyeball.outputs['Eyeball'], entry.inputs['Eyeballs'])
         entries.append(entry.outputs['Model'])
@@ -340,6 +363,7 @@ def build_tree(scene):
             _build_flex(group.node_tree, flex, objects)
         # Linked last: the inner graph syncs against the meshes only once.
         tree.links.new(group.outputs['Flex Rules'], output.inputs['Flex Rules'])
+    apply_output_settings(output, settings)  # last: sets values on the eye nodes too
     return tree
 
 

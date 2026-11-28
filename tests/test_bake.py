@@ -115,6 +115,15 @@ class BakeIrisTest(unittest.TestCase):
         self.assertAlmostEqual(image.pixels[centre + 3], 1.0, places=2)
         self.assertAlmostEqual(image.pixels[centre], linear_to_srgb(RED[0]), delta=2 / 255)
 
+    def test_fills_outside_the_eye_with_its_edge_colour(self):
+        # Nothing transparent: the area round the eye takes the colour at the eye's edge.
+        image = bake_iris(self.scene, self.row, resolution=32)
+        pixels = image.pixels[:]
+        self.assertEqual(min(pixels[3::4]), 1.0)
+        for corner in (0, 31 * 4, 32 * 31 * 4, (32 * 32 - 1) * 4):
+            for got, want in zip(pixels[corner:corner + 3], RED[:3]):
+                self.assertAlmostEqual(got, linear_to_srgb(want), delta=2 / 255)
+
 
 if __name__ == '__main__':
     unittest.main()

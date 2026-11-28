@@ -16,6 +16,7 @@ from statistics import median
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 from .sourceio_api import sourceio_module
@@ -219,7 +220,9 @@ def _setup_front_render(scene, camera, eye, centre, size, resolution):
     scene.cycles.device, scene.cycles.samples = 'CPU', 16  # no eGPU dependency
     render.resolution_x = render.resolution_y = resolution
     render.resolution_percentage = 100
-    render.film_transparent = True  # alpha 0 outside the eye: Source shows the base there
+    render.film_transparent = True  # marks what is outside the eye for fill_outside
+    render.dither_intensity = 0.0  # exact colours: the fill copies the edge colour
+    scene.cycles.use_denoising = False  # the denoiser shifted flat colours, brightest at the rim
     render.image_settings.file_format, render.image_settings.color_mode = 'PNG', 'RGBA'
     scene.view_settings.view_transform, scene.view_settings.look = 'Standard', 'None'
     scene.view_settings.exposure, scene.view_settings.gamma = 0.0, 1.0
@@ -235,6 +238,32 @@ def _iris_image(material_row, resolution):
     elif tuple(image.size) != (resolution, resolution):
         image.scale(resolution, resolution)
     return image
+
+
+def fill_outside(pixels, size):
+    """RGBA ``pixels`` with every see-through pixel given the colour of the
+    nearest fully opaque edge, grown outward ring by ring; all pixels end
+    opaque. The antialiased rim is refilled too: its partly covered pixels
+    come out too bright from the render."""
+    rgba = np.asarray(pixels, dtype=np.float32).reshape(size, size, 4).copy()
+    known = rgba[..., 3] >= 1.0
+    if not known.any():
+        return rgba.ravel()
+    rgb = rgba[..., :3] * known[..., None]
+    while not known.all():
+        total = np.zeros_like(rgb)
+        count = np.zeros(known.shape, dtype=np.float32)
+        padded_rgb = np.pad(rgb, ((1, 1), (1, 1), (0, 0)))
+        padded_known = np.pad(known, 1).astype(np.float32)
+        for dy, dx in ((0, 1), (2, 1), (1, 0), (1, 2)):  # up, down, left, right
+            total += padded_rgb[dy:dy + size, dx:dx + size]
+            count += padded_known[dy:dy + size, dx:dx + size]
+        grow = ~known & (count > 0)
+        rgb[grow] = total[grow] / count[grow, None]
+        known |= grow
+    rgba[..., :3] = rgb
+    rgba[..., 3] = 1.0
+    return rgba.ravel()
 
 
 def bake_iris(scene, row, resolution=512):
@@ -275,7 +304,7 @@ def bake_iris(scene, row, resolution=512):
         bpy.ops.render.render(write_still=True, scene=render_scene.name)
         loaded = bpy.data.images.load(render_scene.render.filepath)
         image = _iris_image(material_row, resolution)
-        image.pixels.foreach_set(loaded.pixels[:])
+        image.pixels.foreach_set(fill_outside(loaded.pixels[:], resolution))
         image.pack()
     finally:
         if loaded is not None:
