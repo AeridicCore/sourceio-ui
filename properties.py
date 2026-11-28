@@ -21,7 +21,8 @@ SHADER_NODE = {
 # and new choices get the next free number wherever they appear in the list.
 _ROLES = (
     ('MODEL', '$model', 'Always-on part of the model', 'NONE', 0),
-    ('BODYGROUP', 'Bodygroup', 'Switchable part: to blank or to other meshes', 'NONE', 1),
+    ('BODYGROUP', '$bodygroup', 'Switchable part: a choice in a bodygroup (Bodygroups panel)',
+     'NONE', 1),
     ('EYE', 'Eye', 'An eyeball: its own $model with an eyeball (set up in the Eyes panel)',
      'NONE', 3),
     ('SKIP', 'Skip', 'Not exported', 'NONE', 2),
@@ -42,42 +43,9 @@ _COMPILERS = (
 )
 
 
-def _group_rows(row, name):
-    """Other Bodygroup rows named ``name``."""
-    return [other for other in row.id_data.sio_character.meshes
-            if other.role == 'BODYGROUP' and other.entry_name == name
-            and other.as_pointer() != row.as_pointer()]
-
-
-def group_names(row, _context, _edit_text):
-    """Name field suggestions for a Bodygroup row: every bodygroup name in use."""
-    if row.role != 'BODYGROUP':
-        return []
-    return sorted({other.entry_name for other in row.id_data.sio_character.meshes
-                   if other.role == 'BODYGROUP' and other.entry_name})
-
-
-def _name_changed(row, _context):
-    """Joining a bodygroup takes on its Blank setting."""
-    if row.role == 'BODYGROUP':
-        members = _group_rows(row, row.entry_name)
-        if members and row.blank != members[0].blank:
-            row.blank = members[0].blank
-
-
-def _blank_changed(row, _context):
-    """Blank belongs to the whole bodygroup: copy it to every member."""
-    if row.role == 'BODYGROUP':
-        for other in _group_rows(row, row.entry_name):
-            if other.blank != row.blank:
-                other.blank = row.blank
-
-
 def _role_changed(row, _context):
-    """A row that becomes a Bodygroup joins its named group's Blank setting. A
-    row that becomes an Eye: its materials get an eye shader (Eyes unless
+    """A row that becomes an Eye: its materials get an eye shader (Eyes unless
     already EyeRefract), and the eye is measured the first time (diameter 0)."""
-    _name_changed(row, _context)
     if row.role != 'EYE' or row.obj is None:
         return
     settings = row.id_data.sio_character
@@ -111,12 +79,8 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
     obj: PointerProperty(name='Object', type=bpy.types.Object)
     role: EnumProperty(name='Role', items=_ROLES, default='BODYGROUP', update=_role_changed)
     entry_name: StringProperty(
-        name='Name', search=group_names, search_options={'SORT', 'SUGGESTION'},
-        update=_name_changed,
-        description='Name written to the QC. Bodygroup meshes sharing a name are '
-                    'the choices of one bodygroup')
-    blank: BoolProperty(name='Blank', default=True, update=_blank_changed,
-                        description='The bodygroup can also be switched to nothing')
+        name='Name', description='Name written to the QC ($model); a $bodygroup '
+                                 "mesh's starting bodygroup name")
     eye_bone: StringProperty(name='Bone', description='Bone the eyeball turns with, usually the head')
     eye_diameter: FloatProperty(name='Diameter', min=0.0, precision=4, subtype='DISTANCE',
                                 description='Eyeball diameter in Blender units')
@@ -151,6 +115,19 @@ class SCB_MaterialRow(bpy.types.PropertyGroup):
         name='Iris texture', type=bpy.types.Image,
         description='Front view of the iris (Eyes shader); bake it from the material if '
                     'the eye has no texture')
+
+
+class SCB_BodygroupChoice(bpy.types.PropertyGroup):
+    """One mesh choice of a bodygroup."""
+    obj: PointerProperty(name='Mesh', type=bpy.types.Object)
+
+
+class SCB_Bodygroup(bpy.types.PropertyGroup):
+    """A ``$bodygroup``: its ``name``, mesh choices in order, and blank."""
+    blank: BoolProperty(name='Blank', default=True,
+                        description='Add a switched-off choice after the meshes')
+    choices: CollectionProperty(type=SCB_BodygroupChoice)
+    choice_index: IntProperty()
 
 
 def _is_armature(_self, obj):
@@ -192,6 +169,8 @@ class SCB_Settings(bpy.types.PropertyGroup):
     mesh_index: IntProperty()
     materials: CollectionProperty(type=SCB_MaterialRow)
     material_index: IntProperty()
+    bodygroups: CollectionProperty(type=SCB_Bodygroup)
+    bodygroup_index: IntProperty()
 
 
-classes = (SCB_MeshRow, SCB_MaterialRow, SCB_Settings)
+classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_Settings)

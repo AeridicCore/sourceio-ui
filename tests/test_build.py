@@ -131,22 +131,21 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(sorted(solids), ['eyelashes_solid', 'shirt_loona_solid'])
 
     def test_bodygroup_without_blank(self):
-        next(r for r in self.settings.meshes if r.obj == self.s['shirt']).blank = False
+        self.settings.bodygroups[0].blank = False
         qc = plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
         self.assertRegex(qc, r'\$bodygroup "shirt"\s*\{\s*studio "[^"]*shirt[^"]*"\s*\}')
 
-    def test_meshes_sharing_a_name_form_one_bodygroup(self):
-        rows = {r.obj: r for r in self.settings.meshes}
-        rows[self.s['head']].role = 'BODYGROUP'
-        rows[self.s['head']].entry_name = 'shirt'
+    def test_bodygroup_choices_in_group_order(self):
+        next(r for r in self.settings.meshes if r.obj == self.s['head']).role = 'BODYGROUP'
+        group = self.settings.bodygroups[0]
+        group.name = 'top'
+        group.choices.add().obj = self.s['head']  # after shirt, though head is listed first
         qc = plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
-        self.assertRegex(qc, r'\$bodygroup "shirt"\s*\{\s*studio "[^"]*head_x[^"]*"\s*'
-                             r'studio "[^"]*shirt[^"]*"\s*blank\s*\}')
-        self.assertNotIn('$bodygroup "head_x"', qc)
+        self.assertRegex(qc, r'\$bodygroup "top"\s*\{\s*studio "[^"]*shirt[^"]*"\s*'
+                             r'studio "[^"]*head_x[^"]*"\s*blank\s*\}')
 
     def test_plan_error_writes_nothing(self):
-        shirt = next(r for r in self.settings.meshes if r.obj == self.s['shirt'])
-        shirt.entry_name = 'my shirt'
+        self.settings.bodygroups[0].name = 'my shirt'
         with self.assertRaises(PlanError):
             build_tree(self.scene)
         self.assertFalse(bpy.data.node_groups)

@@ -1,7 +1,9 @@
-"""Mesh rows → ``$model`` entries and ``$bodygroup`` blocks (pure, no ``bpy``).
+"""Mesh rows and bodygroups → ``$model`` entries and ``$bodygroup`` blocks
+(pure, no ``bpy``).
 
-``BODYGROUP`` rows sharing a name form one bodygroup of that name; its choices
-are the rows in row order, then blank if the group's first row allows it.
+Each bodygroup lists its member meshes in choice order, then blank if it allows
+it. Members that are no longer ``BODYGROUP`` rows are left out; a group left
+empty is not written.
 """
 
 import re
@@ -15,17 +17,15 @@ _NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
 
 @dataclass(frozen=True)
 class MeshRow:
-    """One scanned mesh: ``key`` is the object name; ``name`` the QC name, or
-    the bodygroup name for a ``BODYGROUP`` row; ``blank`` its group's blank choice."""
+    """One scanned mesh: ``key`` is the object name, ``name`` the QC name
+    (unused for ``BODYGROUP`` rows: their group has the name)."""
     key: str
     name: str
     role: str
-    blank: bool = True
 
     @property
     def file(self) -> str:
-        """Mesh file name: a bodygroup choice's comes from its object, as the
-        QC name is shared by the whole group."""
+        """Mesh file name: a bodygroup choice's comes from its object."""
         return default_entry_name(self.key) if self.role == 'BODYGROUP' else self.name
 
 
@@ -36,16 +36,30 @@ class Parts:
     bodygroups: tuple[tuple[str, tuple[MeshRow, ...], bool], ...]
 
 
-def resolve_parts(rows: Sequence[MeshRow]) -> Parts:
-    """Group ``rows`` into model entries and bodygroups; raises :class:`PlanError`."""
+def resolve_parts(rows: Sequence[MeshRow],
+                  groups: Sequence[tuple[str, Sequence[str], bool]] = ()) -> Parts:
+    """Combine ``rows`` with ``groups`` of ``(name, member keys, blank)`` into
+    model entries and bodygroups; raises :class:`PlanError`."""
     exported = [row for row in rows if row.role != 'SKIP']
-    groups: dict[str, list[MeshRow]] = {}
-    for row in exported:
-        if row.role == 'BODYGROUP':
-            groups.setdefault(row.name, []).append(row)
+    switchable = {row.key: row for row in exported if row.role == 'BODYGROUP'}
+    bodygroups = []
+    owner: dict[str, str] = {}
+    for name, keys, blank in groups:
+        choices = tuple(switchable[key] for key in keys if key in switchable)
+        for row in choices:
+            if row.key in owner:
+                raise PlanError(f'{row.key} is in bodygroups {owner[row.key]!r} and '
+                                f'{name!r}: remove it from one')
+            owner[row.key] = name
+        if choices:
+            bodygroups.append((name, choices, blank))
+    loose = [key for key in switchable if key not in owner]
+    if loose:
+        raise PlanError(f'{", ".join(loose)}: add to a bodygroup in the Bodygroups panel')
 
-    # QC names: one per $model / eye row and one per bodygroup.
-    qc_names = [row.name for row in exported if row.role != 'BODYGROUP'] + list(groups)
+    # QC names: one per $model / eye row and one per written bodygroup.
+    qc_names = ([row.name for row in exported if row.role != 'BODYGROUP']
+                + [name for name, _, _ in bodygroups])
     for name in qc_names:
         if not _NAME.match(name):
             raise PlanError(f'{name!r} is not a valid name: use letters, '
@@ -62,9 +76,7 @@ def resolve_parts(rows: Sequence[MeshRow]) -> Parts:
         files[row.file] = row.key
 
     models = tuple(row for row in exported if row.role == 'MODEL')
-    bodygroups = tuple((name, tuple(choices), choices[0].blank)
-                       for name, choices in groups.items())
-    return Parts(models, bodygroups)
+    return Parts(models, tuple(bodygroups))
 
 
 def default_entry_name(object_name: str) -> str:

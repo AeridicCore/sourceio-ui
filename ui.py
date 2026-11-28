@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from itertools import chain, count
 from pathlib import Path
 
 import bpy
@@ -64,6 +65,108 @@ class SCB_UL_materials(bpy.types.UIList):
             draw_eye_shader(row, item)
         else:
             row.prop(item, 'shader', text='')
+
+
+def _loose_meshes(settings):
+    """$bodygroup meshes that are in no bodygroup, in mesh-list order."""
+    grouped = {choice.obj for group in settings.bodygroups for choice in group.choices}
+    return [row.obj for row in settings.meshes
+            if row.role == 'BODYGROUP' and row.obj is not None and row.obj not in grouped]
+
+
+class SCB_UL_bodygroups(bpy.types.UIList):
+    """Bodygroups: name (double-click to rename) and choice count."""
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property):
+        row = layout.row()
+        row.prop(item, 'name', text='', emboss=False, icon='GROUP')
+        number = len(item.choices)
+        row.label(text=f'{number} choice' if number == 1 else f'{number} choices')
+
+
+class SCB_UL_choices(bpy.types.UIList):
+    """A bodygroup's meshes in choice order; greyed when no longer $bodygroup."""
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property):
+        if item.obj is None:
+            layout.label(text='(deleted, scan again)', icon='ERROR')
+            return
+        row = next((r for r in context.scene.sio_character.meshes if r.obj == item.obj), None)
+        layout.active = row is not None and row.role == 'BODYGROUP'
+        layout.label(text=item.obj.name, icon='MESH_DATA')
+
+
+class SCB_MT_add_choice(bpy.types.Menu):
+    """$bodygroup meshes not in a bodygroup yet."""
+    bl_label = 'Add mesh'
+
+    def draw(self, context):
+        loose = _loose_meshes(context.scene.sio_character)
+        if not loose:
+            self.layout.label(text='Every $bodygroup mesh is in a bodygroup')
+        for obj in loose:
+            op = self.layout.operator('sio_character.bodygroup_edit', text=obj.name,
+                                      icon='MESH_DATA')
+            op.action, op.obj_name = 'ADD', obj.name
+
+
+class SCB_OT_BodygroupEdit(bpy.types.Operator):
+    """Add, delete, fill and reorder bodygroups"""
+    bl_idname = 'sio_character.bodygroup_edit'
+    bl_label = 'Edit bodygroups'
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    action: bpy.props.EnumProperty(items=(
+        ('ADD_GROUP', 'New bodygroup', 'Add a bodygroup; double-click it to rename'),
+        ('REMOVE_GROUP', 'Delete bodygroup',
+         'Delete the selected bodygroup; its meshes are no longer in one'),
+        ('ADD', 'Add mesh', 'Add a $bodygroup mesh to the selected bodygroup'),
+        ('REMOVE', 'Remove mesh', 'Take the selected mesh out of the bodygroup'),
+        ('UP', 'Move up', 'Move the selected mesh up; the first is the default choice'),
+        ('DOWN', 'Move down', 'Move the selected mesh down'),
+    ))
+    obj_name: bpy.props.StringProperty(options={'HIDDEN'})
+
+    @classmethod
+    def description(cls, _context, properties):
+        return bpy.types.UILayout.enum_item_description(properties, 'action', properties.action)
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        groups = settings.bodygroups
+        if self.action == 'ADD_GROUP':
+            names = {group.name for group in groups}
+            groups.add().name = next(name for name in chain(
+                ['bodygroup'], (f'bodygroup_{i}' for i in count(1))) if name not in names)
+            settings.bodygroup_index = len(groups) - 1
+            return {'FINISHED'}
+        index = settings.bodygroup_index
+        if not 0 <= index < len(groups):
+            self.report({'ERROR'}, 'Select a bodygroup first')
+            return {'CANCELLED'}
+        group = groups[index]
+        if self.action == 'REMOVE_GROUP':
+            groups.remove(index)
+            settings.bodygroup_index = max(min(index, len(groups) - 1), 0)
+        elif self.action == 'ADD':
+            obj = bpy.data.objects.get(self.obj_name)
+            if obj is None or obj not in _loose_meshes(settings):
+                self.report({'ERROR'}, f'{self.obj_name} is not a $bodygroup mesh outside '
+                                       'every bodygroup')
+                return {'CANCELLED'}
+            group.choices.add().obj = obj
+            group.choice_index = len(group.choices) - 1
+        elif 0 <= group.choice_index < len(group.choices):
+            current = group.choice_index
+            if self.action == 'REMOVE':
+                group.choices.remove(current)
+                group.choice_index = max(min(current, len(group.choices) - 1), 0)
+            else:
+                target = current - 1 if self.action == 'UP' else current + 1
+                if 0 <= target < len(group.choices):
+                    group.choices.move(current, target)
+                    group.choice_index = target
+        return {'FINISHED'}
 
 
 class _Panel:
@@ -208,14 +311,46 @@ class SCB_PT_meshes(_Panel, bpy.types.Panel):
         if row.role != 'BODYGROUP':
             col.prop(row, 'entry_name', text='QC name')
             return
-        col.prop(row, 'entry_name', text='Bodygroup name')
-        box = col.box()
-        box.label(text='Switch')
-        for member in settings.meshes:
-            if (member.role == 'BODYGROUP' and member.obj is not None
-                    and member.entry_name == row.entry_name):
-                box.label(text=member.obj.name, icon='MESH_DATA')
-        box.prop(row, 'blank', text='Blank')
+        group = next((g for g in settings.bodygroups
+                      if any(choice.obj == row.obj for choice in g.choices)), None)
+        if group is None:
+            col.label(text='Not in a bodygroup: add it in Bodygroups', icon='ERROR')
+        else:
+            col.label(text=f'Bodygroup: {group.name}', icon='GROUP')
+
+
+class SCB_PT_bodygroups(_Panel, bpy.types.Panel):
+    """Bodygroups: names, mesh choices in order, and the blank choice."""
+    bl_label = 'Bodygroups'
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        edit = 'sio_character.bodygroup_edit'
+        row = layout.row()
+        row.template_list('SCB_UL_bodygroups', '', settings, 'bodygroups',
+                          settings, 'bodygroup_index', rows=4)
+        col = row.column(align=True)
+        col.operator(edit, text='', icon='ADD').action = 'ADD_GROUP'
+        col.operator(edit, text='', icon='REMOVE').action = 'REMOVE_GROUP'
+        loose = _loose_meshes(settings)
+        if loose:
+            layout.label(text=f'Not in a bodygroup: {", ".join(obj.name for obj in loose)}',
+                         icon='ERROR')
+        if not 0 <= settings.bodygroup_index < len(settings.bodygroups):
+            return
+        group = settings.bodygroups[settings.bodygroup_index]
+        layout.label(text=f'Choices of "{group.name}"')
+        row = layout.row()
+        row.template_list('SCB_UL_choices', '', group, 'choices', group, 'choice_index', rows=3)
+        col = row.column(align=True)
+        col.menu('SCB_MT_add_choice', text='', icon='ADD')
+        col.operator(edit, text='', icon='REMOVE').action = 'REMOVE'
+        if len(group.choices) > 1:
+            col.separator()
+            col.operator(edit, text='', icon='TRIA_UP').action = 'UP'
+            col.operator(edit, text='', icon='TRIA_DOWN').action = 'DOWN'
+        layout.prop(group, 'blank')
 
 
 class SCB_PT_materials(_Panel, bpy.types.Panel):
@@ -453,6 +588,7 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
             return operator(output_node=OUTPUT_NODE_NAME)
 
 
-classes = (SCB_UL_meshes, SCB_UL_materials, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_OT_ImportQci,
-           SCB_PT_meshes, SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes, SCB_PT_build,
-           SCB_OT_OpenTree, SCB_OT_RunSourceIO)
+classes = (SCB_UL_meshes, SCB_UL_materials, SCB_UL_bodygroups, SCB_UL_choices, SCB_MT_add_choice,
+           SCB_OT_BodygroupEdit, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_OT_ImportQci,
+           SCB_PT_meshes, SCB_PT_bodygroups, SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes,
+           SCB_PT_build, SCB_OT_OpenTree, SCB_OT_RunSourceIO)

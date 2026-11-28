@@ -165,6 +165,24 @@ def scan_scene(scene):
             row.obj, row.role = obj, roles[obj]
             row.entry_name = default_entry_name(obj.name)
 
+    # Bodygroups: drop choices whose object left, then give every $bodygroup
+    # mesh in no group the group named after its row (0.4.0 files keep their
+    # grouping this way, with Blank from the old row property).
+    grouped = set()
+    for group in settings.bodygroups:
+        for index in reversed(range(len(group.choices))):
+            if group.choices[index].obj not in objects:
+                group.choices.remove(index)
+        grouped.update(choice.obj for choice in group.choices)
+        group.choice_index = min(group.choice_index, max(len(group.choices) - 1, 0))
+    for row in settings.meshes:
+        if row.role == 'BODYGROUP' and row.obj not in grouped:
+            group = next((g for g in settings.bodygroups if g.name == row.entry_name), None)
+            if group is None:
+                group = settings.bodygroups.add()
+                group.name, group.blank = row.entry_name, bool(row.get('blank', True))
+            group.choices.add().obj = row.obj
+
     materials = list(dict.fromkeys(slot.material for obj in objects
                                    for slot in obj.material_slots if slot.material))
     for index in reversed(range(len(settings.materials))):

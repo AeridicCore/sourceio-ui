@@ -10,20 +10,27 @@ from sourceio_character_builder.model_plan import (
 class ModelPlanTest(unittest.TestCase):
     def test_loona_pants(self):
         body = MeshRow('ReVAmped_body', 'body', 'MODEL')
-        pants = MeshRow('ReVAmped_pants_loona', 'pants', 'BODYGROUP')
-        panties = MeshRow('ReVAmped_panties1', 'pants', 'BODYGROUP')
-        parts = resolve_parts([body, pants, panties])
+        pants = MeshRow('ReVAmped_pants_loona', 'pants_loona', 'BODYGROUP')
+        panties = MeshRow('ReVAmped_panties1', 'panties1', 'BODYGROUP')
+        parts = resolve_parts([body, panties, pants],
+                              [('pants', (pants.key, panties.key), True)])
         self.assertEqual(parts.models, (body,))
+        # The group's order wins over the mesh list's.
         self.assertEqual(parts.bodygroups, (('pants', (pants, panties), True),))
 
-    def test_choices_in_row_order(self):
-        a, b, c = (MeshRow(key, 'grp', 'BODYGROUP') for key in 'abc')
-        self.assertEqual(resolve_parts([c, a, b]).bodygroups, (('grp', (c, a, b), True),))
-
     def test_blank_off(self):
-        a = MeshRow('a', 'grp', 'BODYGROUP', blank=False)
-        b = MeshRow('b', 'grp', 'BODYGROUP', blank=False)
-        self.assertEqual(resolve_parts([a, b]).bodygroups, (('grp', (a, b), False),))
+        a = MeshRow('a', 'a', 'BODYGROUP')
+        self.assertEqual(resolve_parts([a], [('grp', ('a',), False)]).bodygroups,
+                         (('grp', (a,), False),))
+
+    def test_empty_group_omitted(self):
+        self.assertEqual(resolve_parts([], [('later', (), True)]).bodygroups, ())
+
+    def test_member_no_longer_bodygroup_skipped(self):
+        body = MeshRow('body', 'body', 'MODEL')
+        shirt = MeshRow('shirt', 'shirt', 'BODYGROUP')
+        parts = resolve_parts([body, shirt], [('top', ('body', 'shirt', 'gone'), True)])
+        self.assertEqual(parts.bodygroups, (('top', (shirt,), True),))
 
     def test_choice_files_from_object_names(self):
         row = MeshRow('ReVAmped_panties1', 'pants', 'BODYGROUP')
@@ -34,31 +41,44 @@ class ModelPlanTest(unittest.TestCase):
         parts = resolve_parts([MeshRow('eye', 'eye', 'SKIP')])
         self.assertEqual((parts.models, parts.bodygroups), ((), ()))
 
-    def _rejects(self, rows, culprit):
+    def _rejects(self, rows, culprit, groups=()):
         with self.assertRaises(PlanError) as ctx:
-            resolve_parts(rows)
+            resolve_parts(rows, groups)
         self.assertIn(culprit, str(ctx.exception))
+
+    def test_bodygroup_mesh_without_group_rejected(self):
+        self._rejects([MeshRow('shirt', 'shirt', 'BODYGROUP')], 'shirt')
+
+    def test_mesh_in_two_groups_rejected(self):
+        self._rejects([MeshRow('shirt', 'shirt', 'BODYGROUP')], 'shirt',
+                      [('a', ('shirt',), True), ('b', ('shirt',), True)])
 
     def test_duplicate_names_rejected(self):
         self._rejects([MeshRow('a', 'top', 'MODEL'),
                        MeshRow('b', 'top', 'MODEL')], 'top')
 
     def test_group_name_clashes_with_model(self):
-        self._rejects([MeshRow('a', 'top', 'MODEL'),
-                       MeshRow('b', 'top', 'BODYGROUP')], 'top')
+        self._rejects([MeshRow('a', 'top', 'MODEL'), MeshRow('b', 'b', 'BODYGROUP')], 'top',
+                      [('top', ('b',), True)])
+
+    def test_duplicate_group_names_rejected(self):
+        self._rejects([MeshRow('a', 'a', 'BODYGROUP'), MeshRow('b', 'b', 'BODYGROUP')], 'top',
+                      [('top', ('a',), True), ('top', ('b',), True)])
 
     def test_invalid_name_rejected(self):
         self._rejects([MeshRow('a', 'my top', 'MODEL')], 'my top')
-        self._rejects([MeshRow('a', 'my top', 'BODYGROUP')], 'my top')
+        self._rejects([MeshRow('a', 'a', 'BODYGROUP')], 'my top', [('my top', ('a',), True)])
 
     def test_choice_files_unique(self):
         # Choice files come from object names, so x.001 and x.002 collide.
         self._rejects([MeshRow('x.001', 'one', 'BODYGROUP'),
-                       MeshRow('x.002', 'two', 'BODYGROUP')], 'x.001')
+                       MeshRow('x.002', 'two', 'BODYGROUP')], 'x.001',
+                      [('g', ('x.001', 'x.002'), True)])
 
     def test_choice_file_clashes_with_model(self):
         self._rejects([MeshRow('body', 'body', 'MODEL'),
-                       MeshRow('ReVAmped_body', 'clothes', 'BODYGROUP')], 'ReVAmped_body')
+                       MeshRow('ReVAmped_body', 'clothes', 'BODYGROUP')], 'ReVAmped_body',
+                      [('g', ('ReVAmped_body',), True)])
 
     def test_default_entry_name(self):
         self.assertEqual(default_entry_name('ReVAmped_shirt_loona'), 'shirt_loona')

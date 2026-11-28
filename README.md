@@ -42,14 +42,19 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    have; a rename from the file replaces the same bone's line. Press
    **Scan scene**.
 2. **Meshes**: every mesh deformed by the rig, each as `$model` (always on),
-   **Bodygroup** (switchable), **Eye** or **Skip**. For a bodygroup,
-   *Bodygroup name* is the group it belongs to: meshes with the same name
-   are the choices of one bodygroup (e.g. pants and panties both named
-   `pants`). The field suggests the names already in use; a new name starts
-   a new group. *Switch* lists the group's choices in mesh-list order, and
-   **Blank** adds a switched-off choice to the whole group. A choice's mesh
-   file is named after its object. For `$model` and Eye meshes, *QC name*
-   is the name written to the QC and the mesh file name.
+   **$bodygroup** (switchable), **Eye** or **Skip**. *QC name* is a `$model`
+   or Eye mesh's name in the QC and its mesh file name. A `$bodygroup` mesh
+   shows the bodygroup it is in.
+
+   **Bodygroups**: the list of `$bodygroup`s. **+** adds one (double-click
+   to rename), **−** deletes it. Below, the selected bodygroup's choices:
+   **+** adds a `$bodygroup` mesh that is in no bodygroup yet, **−** takes
+   one out, and with two or more choices the arrows reorder them; the first
+   is the one SFM shows by default. **Blank** adds a switched-off choice
+   last. Scan puts each new `$bodygroup` mesh in a bodygroup of its own, so
+   single-mesh bodygroups need no clicks; delete those to regroup. A
+   choice's mesh file is named after its object. Empty bodygroups are not
+   written; Build refuses a `$bodygroup` mesh that is in none.
 3. **Materials**: the VMT shader per material. The base texture and normal
    map are read from the material's Principled BSDF. A material with no
    texture gets a 32×32 texture of its base colour. VMTs and VTFs are named

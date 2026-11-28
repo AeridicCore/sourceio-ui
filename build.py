@@ -267,7 +267,10 @@ def build_tree(scene):
     """
     settings = scene.sio_character
     rows = [row for row in settings.meshes if row.obj is not None]
-    parts = resolve_parts([MeshRow(r.obj.name, r.entry_name, r.role, r.blank) for r in rows])
+    parts = resolve_parts(
+        [MeshRow(r.obj.name, r.entry_name, r.role) for r in rows],
+        [(group.name, tuple(c.obj.name for c in group.choices if c.obj), group.blank)
+         for group in settings.bodygroups])
     if not parts.models:
         raise PlanError('Set at least one mesh to $model')
     flex = plan_flex(mesh_shapes(rows))
