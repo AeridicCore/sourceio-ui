@@ -1,49 +1,23 @@
 # Backlog
 
-## viewTarget: eye flex controllers (waiting on SourceIO)
+## viewTarget: check in SFM (owner)
 
-**Status:** blocked. REDxEYE will add eye controllers to SourceIO himself;
-pick this up when that patch lands. Do not patch SourceIO from here.
+**Status:** add-on side done (0.6.0) with SourceIO `86b0440` (2026-11-28).
+SourceIO declares `eyes_updown` / `eyes_rightleft` in the first `$model`
+and adds the `"eyes"` attachment itself; the add-on only builds the eyeballs
+and `$eyeposition`.
 
-**Symptom:** a model compiled from the add-on has eyeballs and the `"eyes"`
-attachment, but SFM shows no viewTarget for it.
+**Verified 2026-11-30** on a compiled copy of Loona (built-in compiler), read
+back from the `.mdl`:
 
-**Cause (verified 2026-11-28):** SFM needs the flex controllers
-`eyes_updown` and `eyes_rightleft`.
+- `eyes_updown`, `eyes_rightleft`: category `eyes`, range −45…45.
+- `eyes` attachment on `DEF-head`, halfway between the eyes, X forward
+  (Blender −Y), Z up.
+- Eyeball centres, forward axis and iris value match the scene.
+- The eye controllers count toward the 128 limit (130 in the `.mdl` for 128
+  planned shape-key controllers); the Flexes panel now includes them.
 
-- Tested model `usermod/models/character.mdl` (Direct export): neither
-  controller.
-- Working `usermod/models/reVAmped_v4.1/revamped_loona.mdl`: both, category
-  `eyes`, range −90…90.
-- `C:/Cloud/Sourcefiles/ReVAmped_v5/QC/loona.qc` writes, inside the eyes
-  `$model` block: `flexcontroller eyes range -120 120 eyes_updown` and
-  `... eyes_rightleft`.
-- The engine finds them by name and uses their range
-  (`game/client/c_baseflex.cpp`, `m_iEyeUpdown` / `m_iEyeRightleft`).
+**Range:** the owner asked for ±180; SourceIO fixes it at ±45 with no graph
+input (`prop_qc.py` QC line, `direct_build.py`). Changing it needs SourceIO.
 
-**Why the add-on can't add them through SourceIO today (each tried):**
-
-- Raw QC node: only top-level `$` lines; `flexcontroller` is only parsed
-  inside `$model { }` (studiomdl `Option_Flexcontroller`).
-- Virtual controllers in the shared flex group: `bind_flex_rules` drops any
-  controller no rule expression mentions.
-- A Model entry's own controllers: each must drive an existing shape key.
-- A flex group on the eye entry: refused, eye meshes have no shape keys.
-- DMX `flexMin`/`flexMax`: Valve's studiomdl ignores them (0…1, category =
-  controller name); only SourceIO's own compilers honour them.
-
-**What SourceIO needs:** a `$model` with eyeballs gets both controllers,
-written **once** (Valve's studiomdl doesn't merge duplicate
-`flexcontroller` lines): in the first eyeball `$model` block for QC
-compilers, and `Model.add_flex_controller(name, 'eyes', min, max)` for
-Direct export.
-
-**Owner's range:** ±180 degrees.
-
-**When the patch lands:**
-
-1. See what SourceIO expects from the graph (nothing, or a range); if a
-   range, expose it in the Eyes panel, default ±180.
-2. Compile Loona and read the controllers back from the `.mdl`: category
-   `eyes`, range ±180.
-3. Owner checks viewTarget in SFM.
+**Left:** owner checks viewTarget in SFM.

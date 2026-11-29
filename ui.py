@@ -8,9 +8,8 @@ from pathlib import Path
 import bpy
 from bpy_extras.io_utils import ImportHelper
 
-from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings,
-                    sourceio_available,
-                    sourceio_skips_muted)
+from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_controller_count,
+                    sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
 from .scan import mesh_shapes
@@ -402,7 +401,7 @@ class SCB_PT_materials(_Panel, bpy.types.Panel):
 
 
 class SCB_PT_eyes(_Panel, bpy.types.Panel):
-    """Eyeballs: bone, size, iris texture, and the eyes attachment."""
+    """Eyeballs: bone, size and iris texture."""
     bl_label = 'Eyes'
 
     def draw(self, context):
@@ -450,7 +449,6 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
                 col.label(text='No iris texture: pick one or bake it', icon='ERROR')
             box.label(text='Centre: median of the selected vertices (before modifiers)',
                       icon='INFO')
-        layout.prop(settings, 'eyes_attachment')
 
 
 class SCB_PT_flexes(_Panel, bpy.types.Panel):
@@ -459,19 +457,21 @@ class SCB_PT_flexes(_Panel, bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
+        settings = context.scene.sio_character
         try:
-            plan = plan_flex(mesh_shapes(context.scene.sio_character.meshes))
+            plan = plan_flex(mesh_shapes(settings.meshes))
         except PlanError as exc:
             layout.label(text=str(exc), icon='ERROR')
             return
-        layout.label(text=f'{plan.slider_count} sliders, {plan.mdl_count} flex '
-                          'controllers (stereo counts twice)')
-        if plan.mdl_count > HLMV_FLEX_CONTROLLER_LIMIT:
+        total = flex_controller_count(settings, plan)
+        layout.label(text=f'{plan.slider_count} sliders, {total} flex controllers '
+                          '(stereo counts twice, eyes add 2)')
+        if total > HLMV_FLEX_CONTROLLER_LIMIT:
             box = layout.box()
             box.alert = True
             box.label(text=f'Over {HLMV_FLEX_CONTROLLER_LIMIT}: SFM\'s studiomdl '
                            'fails to compile', icon='ERROR')
-            box.label(text=f'Mute shape keys to remove {plan.mdl_count - HLMV_FLEX_CONTROLLER_LIMIT} '
+            box.label(text=f'Mute shape keys to remove {total - HLMV_FLEX_CONTROLLER_LIMIT} '
                            'controllers (stereo counts as 2)')
         mutes = Counter(shape for _, shape in plan.to_mute)
         self._list(layout, 'Will be muted (muted elsewhere or a divider):',
@@ -502,12 +502,9 @@ class SCB_PT_build(_Panel, bpy.types.Panel):
         if not sourceio_available():
             layout.label(text='Enable the SourceIO add-on first', icon='ERROR')
             return
-        if not sourceio_skips_muted() and any(
-                key.mute for row in settings.meshes if row.obj is not None
-                and row.obj.data.shape_keys
-                for key in row.obj.data.shape_keys.key_blocks[1:]):
-            layout.label(text='Update SourceIO: muted shape keys would still '
-                              'be exported', icon='ERROR')
+        if not sourceio_current():
+            layout.label(text='Update SourceIO (2026-11-28 or newer)', icon='ERROR')
+            return
         layout.operator('sio_character.build', icon='NODETREE')
         layout.label(text='Rebuilding replaces the generated node tree', icon='INFO')
         if settings.tree is None:

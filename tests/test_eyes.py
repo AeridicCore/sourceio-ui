@@ -1,13 +1,13 @@
-"""Eye geometry: centre, diameter, bone, side, iris projection, attachment."""
+"""Eye geometry: centre, diameter, bone, side, iris projection."""
 
 import unittest
 
 import bmesh
 import bpy
-from mathutils import Euler, Matrix, Vector
+from mathutils import Vector
 
 from sourceio_character_builder.eyes import (
-    eye_bone, eye_centre, eye_diameter, eye_side, eyes_attachment, front_uv, iris_coverage)
+    eye_bone, eye_centre, eye_diameter, eye_side, front_uv, iris_coverage)
 from sourceio_character_builder.tests import fixtures
 
 CENTRE_L = fixtures.EYE_CENTRES['L']
@@ -105,19 +105,6 @@ class EyeGeometryTest(unittest.TestCase):
                       (1.0, 0.5))
         assert_vector(self, front_uv(CENTRE_L + Vector((0, 0, -size / 2)), CENTRE_L, size),
                       (0.5, 0.0))
-
-    def test_eyes_attachment_frame(self):
-        rig = self.s['rig']
-        centres = [CENTRE_L, fixtures.EYE_CENTRES['R']]
-        position, rotation = eyes_attachment(rig, 'DEF-head', centres)
-        # Rebuild the attachment the way SourceIO reads it: QC pitch, yaw, roll
-        # are turns around Y, Z and X of an XYZ euler.
-        local = Matrix.Translation(position) @ Euler(
-            (rotation[2], rotation[0], rotation[1]), 'XYZ').to_matrix().to_4x4()
-        world = rig.matrix_world @ rig.data.bones['DEF-head'].matrix_local @ local
-        assert_vector(self, world.translation, (CENTRE_L + centres[1]) / 2)
-        assert_vector(self, world.col[0][:3], (0, -1, 0))
-        assert_vector(self, world.col[2][:3], (0, 0, 1))
 
 
 if __name__ == '__main__':

@@ -13,8 +13,8 @@ do the rest.
 ## Requirements
 
 - Blender 5.2 or newer.
-- SourceIO with muted-shape-key support (commit `44e2cf0`, 2026-11-25, or
-  newer), installed and enabled. The Build panel warns if it is too old.
+- SourceIO with eye support (commit `9b9a0ac`, 2026-11-28, or newer),
+  installed and enabled. The Build panel says so if it is too old.
 
 ## Install
 
@@ -81,18 +81,20 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
      modifiers (a lattice doesn't move it): select the eyeball's vertices in
      Edit Mode and Build again to move it. *Bone* is the eye bone's parent
      (usually the head), *Diameter* is measured from the mesh, *Iris size* is
-     the width the iris picture covers.
-   - With both eyes, Build adds the `"eyes"` attachment halfway between them
-     (facing forward) and `$eyeposition`. **SFM viewTarget does not work
-     yet:** it also needs the `eyes_updown` / `eyes_rightleft` flex
-     controllers, which SourceIO can't write yet (see `docs/backlog.md`).
+     the width the iris picture covers, *Iris angle* how far the iris turns
+     outward (the same value for both eyes; Build gives the left eye the QC's
+     negative sign).
+   - SFM viewTarget: SourceIO adds the `eyes_updown` / `eyes_rightleft` flex
+     controllers (range ±45) and the `"eyes"` attachment between the eyes;
+     with both eyes, Build also sets `$eyeposition` halfway between them.
    - Model scale is applied by SourceIO; never add `$scale` yourself.
 5. **Flexes**: how many sliders and flex controllers the model will have.
    Muting a shape key is how you leave a flex out: a name muted on any mesh
    is left out on every mesh (Build mutes the other copies too; Ctrl+Z
    undoes it). Keys named like `=== Section ===` are dividers and are always
    left out. Keep it at 128 flex controllers or fewer (a stereo controller
-   counts as two): SFM's studiomdl crashes at 129, and so does HLMV.
+   counts as two, and the eyes add two): SFM's studiomdl crashes at 129, and
+   so does HLMV.
 
    Known issue: SourceIO's *Built-in studiomdl* currently fails on large
    flex heads (`FixedVector: capacity exceeded`, e.g. the ReVAmped Loona
@@ -118,7 +120,7 @@ the nodes.
 
 ## Not done yet
 
-- viewTarget eye controllers (waiting on SourceIO, see `docs/backlog.md`).
+- Changing the eye controllers' range (SourceIO fixes it at ±45).
 - `eyelid` flexes, `$proceduralbones`, jigglebones, other attachments,
   hitboxes, skins and LODs. Add them in the node tree with SourceIO's own
   nodes after building (they are replaced on the next Build).

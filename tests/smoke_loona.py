@@ -6,8 +6,9 @@ Run on a *copy* of the .blend, never the original::
         --python tests/smoke_loona.py -- SANDBOX OUT_DIR
 
 Scans, sets up and bakes the eyes, builds, plans with SourceIO, exports and
-compiles into ``OUT_DIR``, then reads the eyeballs and the ``eyes``
-attachment back from the compiled ``.mdl`` and compares them to the scene.
+compiles into ``OUT_DIR``, then reads the eyeballs, the ``eyes`` attachment and
+the viewTarget flex controllers back from the compiled ``.mdl`` and compares
+them to the scene.
 """
 
 import re
@@ -28,7 +29,8 @@ scb.register()
 
 from SourceIO.blender_bindings.ui.export_nodes.build_graph import (  # noqa: E402
     compile_plan, export_plan, plan_model)
-from sourceio_character_builder.build import OUTPUT_NODE_NAME, build_tree  # noqa: E402
+from sourceio_character_builder.build import (  # noqa: E402
+    OUTPUT_NODE_NAME, build_tree, flex_controller_count)
 from sourceio_character_builder.flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, plan_flex  # noqa: E402
 from sourceio_character_builder.eyes import bake_iris, eye_centre  # noqa: E402
 from sourceio_character_builder.scan import mesh_shapes, scan_scene  # noqa: E402
@@ -51,13 +53,18 @@ if len(args) > 2:  # optional: an external compiler command with {game} and {qc}
     settings.compiler = 'COMMAND'
     settings.compiler_command = args[2]
 rows = {row.obj.name: row for row in settings.meshes}
-# As in loona.qc: panties share the pants bodygroup, chipped ears share ears.
+# As in loona.qc: panties share the pants bodygroup, chipped ears share ears
+# (a file saved with that grouping already keeps it).
 groups = settings.bodygroups
 for owner, extra in (('ReVAmped_pants_loona', 'ReVAmped_panties1'),
                      ('ReVAmped_ears_Loona', 'ReVAmped_ears_Loona_chipped')):
-    groups.remove(next(i for i, g in enumerate(groups) if g.choices[0].obj.name == extra))
-    group = next(g for g in groups if g.choices[0].obj.name == owner)
-    group.choices.add().obj = bpy.data.objects[extra]
+    alone = next((i for i, g in enumerate(groups) if [c.obj.name for c in g.choices] == [extra]),
+                 None)
+    if alone is not None:
+        groups.remove(alone)
+        group = next(g for g in groups if any(c.obj.name == owner for c in g.choices))
+        group.choices.add().obj = bpy.data.objects[extra]
+print('SMOKE bodygroups:', [(g.name, [c.obj.name for c in g.choices]) for g in groups])
 
 # Eyes: the rows were scanned before eyes existed, so set them like a user would.
 centres = {}
@@ -78,10 +85,10 @@ for name in ('Eye.L', 'Eye.R'):
 flex = plan_flex(mesh_shapes(settings.meshes))
 print(f'SMOKE flex: {flex.slider_count} sliders, {flex.mdl_count} controllers, '
       f'{len(flex.rules)} rules, {len(flex.to_mute)} keys to mute')
-# SFM's studiomdl crashes above 128 controllers: on this copy only, mute the
-# last mono controllers' shape keys until the model fits.
+# SFM's studiomdl crashes above 128 controllers (the eye controllers count too):
+# on this copy only, mute the last mono controllers' shape keys until it fits.
 for controller in [c for c in reversed(flex.controllers) if not c.stereo]:
-    if flex.mdl_count <= HLMV_FLEX_CONTROLLER_LIMIT:
+    if flex_controller_count(settings, flex) <= HLMV_FLEX_CONTROLLER_LIMIT:
         break
     for row in settings.meshes:
         keys = row.obj.data.shape_keys
@@ -89,7 +96,7 @@ for controller in [c for c in reversed(flex.controllers) if not c.stereo]:
             keys.key_blocks[controller.name].mute = True
     print('SMOKE muted for the limit:', controller.name)
     flex = plan_flex(mesh_shapes(settings.meshes))
-print(f'SMOKE flex after: {flex.mdl_count} controllers')
+print(f'SMOKE flex after: {flex_controller_count(settings, flex)} controllers with the eyes')
 start = time.perf_counter()
 tree = build_tree(scene)
 print(f'SMOKE build: {time.perf_counter() - start:.1f} s, {len(tree.nodes)} nodes')
@@ -137,3 +144,8 @@ print(f'SMOKE mdl eyes attachment: bone {mdl.bones[attachment.parent_bone].name}
       f'pos {tuple(round(c, 3) for c in world.translation)} (want {tuple(round(c, 3) for c in mid)}), '
       f'X {tuple(round(c, 3) for c in world.col[0][:3])} (want (0, -1, 0)), '
       f'Z {tuple(round(c, 3) for c in world.col[2][:3])} (want (0, 0, 1))')
+for controller in mdl.flex_controllers:
+    if controller.name in ('eyes_updown', 'eyes_rightleft'):
+        print(f'SMOKE mdl controller {controller.name}: category {controller.group}, '
+              f'range {controller.min:g} {controller.max:g} (want eyes, -45 45)')
+print(f'SMOKE mdl flex controllers: {len(mdl.flex_controllers)}')

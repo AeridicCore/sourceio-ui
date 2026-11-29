@@ -250,7 +250,6 @@ class EyeScanTest(unittest.TestCase):
         # Iris size covers the exported eye, which the fixture's Displace moves 0.1 in X.
         self.assertAlmostEqual(row.iris_size, 2 * 1.05 * (0.1 + fixtures.EYE_RADIUS), delta=0.002)
         self.assertEqual(row.iris_angle, 0.0)
-        self.assertTrue(self.settings.eyes_attachment)
 
     def test_eye_material_defaults(self):
         row = self.material_row('eyeball_l')

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 import bpy
 
-from .eyes import eye_centre, eye_side, eyes_attachment, holds_both_eyes
+from .eyes import eye_centre, eye_side, holds_both_eyes
 from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
@@ -29,13 +29,25 @@ def sourceio_available() -> bool:
     return bpy.types.Node.bl_rna_get_subclass_py('SourceIOPropModelNode') is not None
 
 
-def sourceio_skips_muted() -> bool:
-    """The installed SourceIO leaves muted shape keys out of the DMX.
+def sourceio_current() -> bool:
+    """The installed SourceIO has the eye support Build relies on.
 
-    Feature probe for SourceIO commit 44e2cf0 (``export_shape_keys``).
+    Feature probe for SourceIO commit 9b9a0ac (``eye_flex_controllers``: the
+    Eyeball node's iris size, the eye controllers and the eyes attachment); it
+    also has the muted-shape-key support of 44e2cf0.
     """
-    module = sourceio_module('source1.model_export.dmx_capture')
-    return module is not None and hasattr(module, 'export_shape_keys')
+    module = sourceio_module('source1.model_export.prop_qc')
+    return module is not None and hasattr(module, 'eye_flex_controllers')
+
+
+def flex_controller_count(settings, plan) -> int:
+    """Flex controllers the compiled model gets: the planned shape-key ones plus
+    the eye controllers SourceIO declares when an Eye mesh is exported (they
+    count toward the same 128 limit; an older SourceIO declares none)."""
+    has_eyes = any(row.obj is not None and row.role == 'EYE' for row in settings.meshes)
+    prop_qc = sourceio_module('source1.model_export.prop_qc')
+    eye_controllers = getattr(prop_qc, 'EYE_FLEX_CONTROLLERS', ()) if has_eyes else ()
+    return plan.mdl_count + len(eye_controllers)
 
 
 @contextmanager
@@ -216,15 +228,10 @@ def _build_flex(inner, plan, objects):
         inner.links.new(node.outputs['Rule'], collector.inputs['Rules'])
 
 
-def _iris_value(row, settings):
-    """The eyeball's last QC number: the one SourceIO writes unscaled."""
-    return row.iris_size * settings.model_scale
-
-
 def apply_output_settings(output, settings):
     """Copy paths, scale and compiler settings onto the model output node, and
-    the scale-dependent eye values onto the eye nodes, so a new scale reaches
-    every value (Run calls this too)."""
+    the scale-dependent EyeRefract radius onto its VMT nodes, so a new scale
+    reaches every value (Run calls this too)."""
     output.model_path = settings.model_path
     output.content_root = settings.content_root
     output.game_root = settings.game_root
@@ -233,19 +240,13 @@ def apply_output_settings(output, settings):
     output.compiler_command = settings.compiler_command
     output.bst_engine_root = settings.bst_engine_root
     eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
-    nodes = output.id_data.nodes
-    for node in nodes:
-        if node.bl_idname != 'SourceIOEyeballNode' or node.material is None:
+    for vmt in output.id_data.nodes:
+        if vmt.bl_idname != 'SourceIOEyeRefractVMTNode':
             continue
-        row = next((r for r in eyes
-                    if any(slot.material == node.material for slot in r.obj.material_slots)),
+        row = next((r for r in eyes if any(slot.material == vmt.mat for slot in r.obj.material_slots)),
                    None)
-        if row is None:
-            continue
-        node.pupil_scale = _iris_value(row, settings)
-        for vmt in nodes:
-            if vmt.bl_idname == 'SourceIOEyeRefractVMTNode' and vmt.mat == node.material:
-                vmt.eyeball_radius = row.eye_diameter * settings.model_scale / 2
+        if row is not None:
+            vmt.eyeball_radius = row.eye_diameter * settings.model_scale / 2
 
 
 def _check_bone_table(table):
@@ -302,17 +303,10 @@ def build_tree(scene):
     if settings.bone_table is not None:
         renames = _node(tree, 'SourceIOBoneRenameNode', (1200, -500), table=settings.bone_table)
         tree.links.new(renames.outputs['Bone names'], output.inputs['Bone names'])
-    if settings.eyes_attachment and len(eyes) == 2:
-        bone = eyes[0][0].eye_bone
-        centres = [centre for _, _, centre, _ in eyes]
-        position, rotation = eyes_attachment(settings.rig, bone, centres)
-        attachment = _node(tree, 'SourceIOPropAttachmentNode', (1200, -300),
-                           attachment_name='eyes', bone=bone, position=position,
-                           rotation=rotation)
-        attachment.armature = settings.rig
-        tree.links.new(attachment.outputs['Attachment'], output.inputs['Attachments'])
+    if len(eyes) == 2:
+        # SourceIO adds the "eyes" attachment and the eye flex controllers itself.
         output.use_eye_position = True
-        output.eye_position = (centres[0] + centres[1]) / 2
+        output.eye_position = (eyes[0][2] + eyes[1][2]) / 2
 
     def geometry(row, y):
         node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],
@@ -333,9 +327,11 @@ def build_tree(scene):
                       directive='MODEL')
         tree.links.new(geometry(MeshRow(row.obj.name, row.entry_name, 'EYE'), y),
                        entry.inputs['Geometry'])
+        # SourceIO takes QC angles (toward the model's right): outward is negative on the left.
         eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
                         bone=row.eye_bone, position=centre, diameter=row.eye_diameter,
-                        z_angle=row.iris_angle)
+                        z_angle=-row.iris_angle if side == 'lefteye' else row.iris_angle,
+                        iris_size=row.iris_size / row.eye_diameter)
         eyeball.armature, eyeball.material = settings.rig, material
         tree.links.new(eyeball.outputs['Eyeball'], entry.inputs['Eyeballs'])
         entries.append(entry.outputs['Model'])
@@ -378,7 +374,7 @@ class SCB_OT_Build(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return sourceio_available()
+        return sourceio_available() and sourceio_current()
 
     def execute(self, context):
         try:
@@ -386,10 +382,10 @@ class SCB_OT_Build(bpy.types.Operator):
         except PlanError as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
-        rows = context.scene.sio_character.meshes
-        plan = plan_flex(mesh_shapes(rows))
+        settings = context.scene.sio_character
+        plan = plan_flex(mesh_shapes(settings.meshes))
         self.report({'INFO'}, f'Built: {plan.slider_count} sliders, '
-                              f'{plan.mdl_count} flex controllers')
+                              f'{flex_controller_count(settings, plan)} flex controllers')
         return {'FINISHED'}
 
 

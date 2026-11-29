@@ -160,10 +160,6 @@ class SCB_Settings(bpy.types.PropertyGroup):
     bst_engine_root: StringProperty(
         name='Engine bin folder', subtype='DIR_PATH',
         description='Blender Source Tools: folder containing studiomdl.exe')
-    eyes_attachment: BoolProperty(
-        name='Eyes attachment', default=True,
-        description='Add the "eyes" attachment and $eyeposition between the two eyes '
-                    '(SFM\'s viewTarget aims from it)')
     tree: PointerProperty(name='Node tree', type=bpy.types.NodeTree)
     meshes: CollectionProperty(type=SCB_MeshRow)
     mesh_index: IntProperty()

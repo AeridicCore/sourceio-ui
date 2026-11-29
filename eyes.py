@@ -17,7 +17,7 @@ from statistics import median
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 from .sourceio_api import sourceio_module
 
@@ -133,20 +133,6 @@ def front_uv(point, centre, size) -> tuple[float, float]:
     """Image UV of ``point`` in the ``$iris`` projection ``size`` wide around ``centre``."""
     offset = Vector(point) - Vector(centre)
     return (0.5 + offset.dot(_LEFT_AXIS) / size, 0.5 + offset.dot(_UP) / size)
-
-
-def eyes_attachment(rig, bone, centres):
-    """``(position, rotation)`` of the ``eyes`` attachment relative to ``bone``.
-
-    Halfway between ``centres``, X forward and Z up. ``rotation`` is in the
-    Attachment node's radians: pitch, yaw, roll (XYZ euler y, z, x).
-    """
-    world = Matrix((_FORWARD, _LEFT_AXIS, _UP)).transposed().to_4x4()
-    world.translation = sum(centres, Vector()) / len(centres)
-    local = (rig.matrix_world @ rig.data.bones[bone].matrix_local).inverted() @ world
-    location, rotation, _ = local.decompose()
-    angles = rotation.to_euler('XYZ')
-    return tuple(location), (angles.y, angles.z, angles.x)
 
 
 def _emit_base_colour(material):

@@ -12,9 +12,8 @@ import bpy
 from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, plan_model
 from SourceIO.library.utils import datamodel_v2
 from sourceio_character_builder.build import (OUTPUT_NODE_NAME, apply_output_settings,
-                                              build_tree, linear_to_srgb)
+                                              build_tree, flex_controller_count, linear_to_srgb)
 from sourceio_character_builder.flex_plan import PlanError, plan_flex
-from sourceio_character_builder.eyes import eyes_attachment
 from sourceio_character_builder.model_plan import vmt_path
 from sourceio_character_builder.scan import mesh_shapes, scan_scene
 from sourceio_character_builder.tests import fixtures
@@ -224,6 +223,8 @@ class _EyeScene(unittest.TestCase):
 
 class EyeBuildTest(_EyeScene):
     def test_eyeball_lines_are_scaled(self):
+        for key in ('eye_l', 'eye_r'):
+            self.row(self.s[key]).iris_angle = 3.0  # outward
         eyes = {m[0]: m for m in EYEBALL.findall(self.qc())}
         self.assertEqual(set(eyes), {'lefteye', 'righteye'})
         name, bone, x, y, z, material, diameter, angle, iris = eyes['lefteye']
@@ -232,28 +233,37 @@ class EyeBuildTest(_EyeScene):
         self.assert_close((x, y, z), fixtures.EYE_CENTRES['L'] * SCALE)
         diameter_bu = 2 * fixtures.EYE_RADIUS
         iris_bu = self.row(self.s['eye_l']).iris_size
-        self.assert_close((diameter, angle, iris), (diameter_bu * SCALE, 0.0, iris_bu * SCALE))
+        # QC angles turn toward the model's right: outward is negative on the left eye.
+        self.assert_close((diameter, angle, iris), (diameter_bu * SCALE, -3.0, iris_bu * SCALE))
+        self.assertAlmostEqual(float(eyes['righteye'][7]), 3.0)
 
-    def test_eyes_attachment_and_eyeposition(self):
+    def test_viewtarget_controllers_attachment_and_eyeposition(self):
         qc = self.qc()
+        first_model = re.search(r'\$model "[^"]+" "[^"]+" \{([^}]*)\}', qc).group(1)
+        for name in ('eyes_updown', 'eyes_rightleft'):
+            self.assertEqual(qc.count(f'flexcontroller eyes range -45 45 {name}'), 1, qc)
+            self.assertIn(name, first_model)
+        self.assertEqual(len(re.findall(r'\$attachment "eyes" "DEF-head"', qc)), 1, qc)
         centres = list(fixtures.EYE_CENTRES.values())
-        position, _ = eyes_attachment(self.s['rig'], 'DEF-head', centres)
-        match = re.search(r'\$attachment "eyes" "DEF-head" ' + ' '.join([NUMBER] * 3), qc)
-        self.assertIsNotNone(match, qc)
-        self.assert_close(match.groups(), [c * SCALE for c in position])
         match = re.search(r'\$eyeposition ' + ' '.join([NUMBER] * 3), qc)
         self.assertIsNotNone(match, qc)
         self.assert_close(match.groups(), (sum(centres, centres[0] * 0) / 2) * SCALE)
 
-    def test_no_attachment_with_one_eye_or_when_off(self):
+    def test_one_eye_has_no_eyeposition(self):
         self.row(self.s['eye_r']).role = 'SKIP'
         qc = self.qc()
         self.assertEqual([m[0] for m in EYEBALL.findall(qc)], ['lefteye'])
-        self.assertNotIn('$attachment "eyes"', qc)
         self.assertNotIn('$eyeposition', qc)
-        self.row(self.s['eye_r']).role = 'EYE'
-        self.settings.eyes_attachment = False
-        self.assertNotIn('$attachment "eyes"', self.qc())
+
+    def test_controller_count_includes_the_eye_controllers(self):
+        # They count toward studiomdl's and HLMV's 128 limit like any other.
+        plan = plan_flex(mesh_shapes(self.settings.meshes))
+        output = build_tree(self.scene).nodes[OUTPUT_NODE_NAME]
+        self.assertEqual(flex_controller_count(self.settings, plan), plan.mdl_count + 2)
+        self.assertIn('eyes_updown', plan_model(output).qc_text)
+        for key in ('eye_l', 'eye_r'):
+            self.row(self.s[key]).role = 'SKIP'
+        self.assertEqual(flex_controller_count(self.settings, plan), plan.mdl_count)
 
     def test_eyes_vmt_textures(self):
         tree = build_tree(self.scene)
