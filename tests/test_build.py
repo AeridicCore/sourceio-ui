@@ -336,6 +336,13 @@ class EyeBuildTest(_EyeScene):
         self.assertAlmostEqual(float(eyes['lefteye'][8]),
                                self.row(self.s['eye_l']).iris_size * 100.0, places=3)
 
+    def test_iris_size_edited_after_build_reaches_the_qc(self):
+        tree = build_tree(self.scene)
+        self.row(self.s['eye_l']).iris_size = 0.05
+        apply_output_settings(tree.nodes[OUTPUT_NODE_NAME], self.settings)  # what Run does
+        eyes = {m[0]: m for m in EYEBALL.findall(plan_model(tree.nodes[OUTPUT_NODE_NAME]).qc_text)}
+        self.assertAlmostEqual(float(eyes['lefteye'][8]), 0.05 * SCALE, places=3)
+
     def test_eyerefract_textures_and_radius(self):
         self.material_row('eyeball_l').shader = 'EYEREFRACT'
         tree = build_tree(self.scene)

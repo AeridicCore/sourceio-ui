@@ -32,7 +32,7 @@ def sourceio_available() -> bool:
 def sourceio_current() -> bool:
     """The installed SourceIO has the eye support Build relies on.
 
-    Feature probe for SourceIO commit 9b9a0ac (``eye_flex_controllers``: the
+    Feature probe for SourceIO 86b0440 / 9b9a0ac (``eye_flex_controllers``: the
     Eyeball node's iris size, the eye controllers and the eyes attachment); it
     also has the muted-shape-key support of 44e2cf0.
     """
@@ -230,8 +230,8 @@ def _build_flex(inner, plan, objects):
 
 def apply_output_settings(output, settings):
     """Copy paths, scale and compiler settings onto the model output node, and
-    the scale-dependent EyeRefract radius onto its VMT nodes, so a new scale
-    reaches every value (Run calls this too)."""
+    the Eyes panel's iris size and the scale-dependent EyeRefract radius onto
+    the eye nodes, so edits made after Build reach the export (Run calls this)."""
     output.model_path = settings.model_path
     output.content_root = settings.content_root
     output.game_root = settings.game_root
@@ -240,13 +240,20 @@ def apply_output_settings(output, settings):
     output.compiler_command = settings.compiler_command
     output.bst_engine_root = settings.bst_engine_root
     eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
-    for vmt in output.id_data.nodes:
-        if vmt.bl_idname != 'SourceIOEyeRefractVMTNode':
+    for node in output.id_data.nodes:
+        eyeball = node.bl_idname == 'SourceIOEyeballNode'
+        if not eyeball and node.bl_idname != 'SourceIOEyeRefractVMTNode':
             continue
-        row = next((r for r in eyes if any(slot.material == vmt.mat for slot in r.obj.material_slots)),
-                   None)
-        if row is not None:
-            vmt.eyeball_radius = row.eye_diameter * settings.model_scale / 2
+        material = node.material if eyeball else node.mat
+        row = next((r for r in eyes if material is not None
+                    and any(slot.material == material for slot in r.obj.material_slots)), None)
+        if row is None:
+            continue
+        if eyeball:
+            if node.diameter > 0:
+                node.iris_size = row.iris_size / node.diameter
+        else:
+            node.eyeball_radius = row.eye_diameter * settings.model_scale / 2
 
 
 def _check_bone_table(table):

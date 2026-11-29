@@ -13,7 +13,7 @@ do the rest.
 ## Requirements
 
 - Blender 5.2 or newer.
-- SourceIO with eye support (commit `9b9a0ac`, 2026-11-28, or newer),
+- SourceIO with eye support (commit `86b0440`, 2026-11-28, or newer),
   installed and enabled. The Build panel says so if it is too old.
 
 ## Install

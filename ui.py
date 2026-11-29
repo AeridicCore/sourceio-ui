@@ -464,8 +464,9 @@ class SCB_PT_flexes(_Panel, bpy.types.Panel):
             layout.label(text=str(exc), icon='ERROR')
             return
         total = flex_controller_count(settings, plan)
-        layout.label(text=f'{plan.slider_count} sliders, {total} flex controllers '
-                          '(stereo counts twice, eyes add 2)')
+        eyes = total - plan.mdl_count
+        layout.label(text=f'{plan.slider_count} sliders, {total} flex controllers (stereo counts '
+                          f'twice{f", eyes add {eyes}" if eyes else ""})')
         if total > HLMV_FLEX_CONTROLLER_LIMIT:
             box = layout.box()
             box.alert = True

@@ -14,8 +14,9 @@ back from the `.mdl`:
 - `eyes` attachment on `DEF-head`, halfway between the eyes, X forward
   (Blender −Y), Z up.
 - Eyeball centres, forward axis and iris value match the scene.
-- The eye controllers count toward the 128 limit (130 in the `.mdl` for 128
-  planned shape-key controllers); the Flexes panel now includes them.
+- The eye controllers count toward the 128 limit: this run had 130 in the
+  `.mdl` for 128 planned shape-key controllers, so the Flexes panel (and the
+  smoke test's muting) now count them.
 
 **Range:** the owner asked for ±180; SourceIO fixes it at ±45 with no graph
 input (`prop_qc.py` QC line, `direct_build.py`). Changing it needs SourceIO.
