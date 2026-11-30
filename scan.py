@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from itertools import chain, count
 
 import bpy
 
@@ -145,6 +146,13 @@ def _default_roles(objects):
     return roles
 
 
+def remove_bodygroup(settings, index):
+    """Delete bodygroup ``index``; the Bodygroups list keeps the same one selected."""
+    settings.bodygroups.remove(index)
+    selected = settings.bodygroup_index - (index < settings.bodygroup_index)
+    settings.bodygroup_index = max(min(selected, len(settings.bodygroups) - 1), 0)
+
+
 def leave_bodygroup(settings, obj):
     """Take ``obj`` out of its bodygroup; a group left empty is deleted.
     Returns the deleted group's index, or ``None``."""
@@ -156,9 +164,39 @@ def leave_bodygroup(settings, obj):
         group.choice_index = max(min(group.choice_index, len(group.choices) - 1), 0)
         if group.choices:
             return None
-        settings.bodygroups.remove(index)
+        remove_bodygroup(settings, index)
         return index
     return None
+
+
+def unique_bodygroup_name(settings, base) -> str:
+    """``base``, or ``base_1``, ``base_2``… when a bodygroup has the name."""
+    names = {group.name for group in settings.bodygroups}
+    return next(name for name in chain([base], (f'{base}_{i}' for i in count(1)))
+                if name not in names)
+
+
+def assign_to_bodygroup(settings, rows, index) -> int:
+    """Move ``rows``' meshes to the end of bodygroup ``index``, in order;
+    returns how many moved (meshes already there stay)."""
+    moved = 0
+    for row in rows:
+        if any(choice.obj == row.obj for choice in settings.bodygroups[index].choices):
+            continue
+        deleted = leave_bodygroup(settings, row.obj)
+        index -= deleted is not None and deleted < index
+        join_bodygroup(settings, row, settings.bodygroups[index])
+        moved += 1
+    return moved
+
+
+def split_into_own_bodygroup(settings, row):
+    """Move ``row``'s mesh into a new bodygroup named after it (made unique)."""
+    leave_bodygroup(settings, row.obj)
+    name = unique_bodygroup_name(settings, bodygroup_name(row))
+    group = settings.bodygroups.add()
+    group.name = name
+    join_bodygroup(settings, row, group)
 
 
 def bodygroup_name(row) -> str:
@@ -204,7 +242,7 @@ def scan_scene(scene):
             if group.choices[index].obj not in switchable:
                 group.choices.remove(index)
         if not group.choices:
-            settings.bodygroups.remove(group_index)
+            remove_bodygroup(settings, group_index)
         else:
             group.choice_index = min(group.choice_index, len(group.choices) - 1)
     grouped = {choice.obj for group in settings.bodygroups for choice in group.choices}

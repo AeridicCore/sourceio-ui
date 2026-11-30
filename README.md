@@ -44,19 +44,27 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
 2. **Models**: every mesh deformed by the rig, each as `$model` (always on),
    **$bodygroup** (switchable), **Eye** or **Skip**. *QC name* is a `$model`
    or Eye mesh's name in the QC and its mesh file name. A `$bodygroup` row
-   has a third column: its bodygroup. Click it to open the bodygroup popover
-   (also under the list for the selected mesh):
-   - the bodygroups: click a circle to move the mesh there (it goes last),
-     double-click a name to rename it; **+** moves the mesh to a new
-     bodygroup named after it;
-   - the mesh's bodygroup choices: with two or more, the arrows reorder them,
-     and the first is the one SFM shows by default; **Blank** adds a
-     switched-off choice last.
+   shows its bodygroup in the third column.
+
+   **Bodygroups** (inside Models) works like Blender's bone collections:
+   pick a bodygroup in the list (double-click renames it), select meshes in
+   the viewport or Outliner, then **Assign** moves the selected `$bodygroup`
+   meshes to it (last, in Models-list order; other selected meshes are
+   skipped). Hidden meshes (common for alternatives) can't be selected in the
+   viewport: select them in the Outliner, or, with nothing selected, Assign
+   and Remove use the mesh selected in the Models list. **Remove** takes the
+   selected meshes out; each gets a bodygroup of its own. **Select** /
+   **Deselect** pick the bodygroup's meshes in the viewport.
+   **+** adds a bodygroup with the selected `$bodygroup` meshes (empty if
+   none); **−** deletes it, giving its meshes bodygroups of their own.
+   Below: the bodygroup's choices (with two or more, the arrows reorder
+   them; the first is the one SFM shows by default) and **Blank**, a
+   switched-off choice last.
 
    Every `$bodygroup` mesh is in exactly one bodygroup: setting a mesh to
    `$bodygroup` (or Scan) puts it in the bodygroup named after it, and a
-   bodygroup left without meshes is deleted. A choice's mesh file is named
-   after its object.
+   bodygroup emptied by moving its meshes away is deleted (empty ones are
+   not written to the QC). A choice's mesh file is named after its object.
 
    SFM also lists every `$model` (and each Eye) as a bodygroup with one
    choice: studiomdl makes each `$model` a bodypart, as in any compiled model.

@@ -138,7 +138,10 @@ class BuildTest(unittest.TestCase):
         head = next(r for r in self.settings.meshes if r.obj == self.s['head'])
         head.role = 'BODYGROUP'
         self.settings.bodygroups[0].name = 'top'
-        bpy.ops.sio_character.bodygroup_edit(action='MOVE', row=1, group=0)  # head after shirt
+        self.settings.bodygroup_index = 0
+        for obj in bpy.context.view_layer.objects:
+            obj.select_set(obj == self.s['head'])
+        bpy.ops.sio_character.bodygroup_edit(action='ASSIGN')  # head after shirt
         qc = plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
         self.assertRegex(qc, r'\$bodygroup "top"\s*\{\s*studio "[^"]*shirt[^"]*"\s*'
                              r'studio "[^"]*head_x[^"]*"\s*blank\s*\}')

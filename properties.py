@@ -1,14 +1,12 @@
 """Scene-level settings and the editable rows filled by Scan."""
 
-from itertools import chain, count
-
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        FloatProperty, FloatVectorProperty, IntProperty,
                        PointerProperty, StringProperty)
 
 from .eyes import eye_bone, eye_centre, eye_diameter, iris_coverage
-from .scan import bodygroup_name, join_bodygroup, leave_bodygroup, trace_base
+from .scan import join_bodygroup, leave_bodygroup, trace_base
 
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
@@ -48,37 +46,6 @@ _COMPILERS = (
 def _group_index(settings, obj):
     return next((i for i, g in enumerate(settings.bodygroups)
                  if any(c.obj == obj for c in g.choices)), None)
-
-
-def _get_bodygroup(row):
-    index = _group_index(row.id_data.sio_character, row.obj)
-    return -1 if index is None else index
-
-
-def _set_bodygroup(_row, _number):
-    """Clicking a row of the popover's list doesn't move the mesh: its first
-    click would, when the user only meant to double-click another name."""
-
-
-def move_to_bodygroup(settings, row, number) -> bool:
-    """Move ``row``'s mesh to bodygroup ``number`` (last); ``False`` if out of range."""
-    if not 0 <= number < len(settings.bodygroups):
-        return False
-    if number != _group_index(settings, row.obj):
-        deleted = leave_bodygroup(settings, row.obj)
-        join_bodygroup(settings, row, settings.bodygroups[number - (deleted is not None
-                                                                    and deleted < number)])
-    return True
-
-
-def move_to_new_bodygroup(settings, row):
-    """Move ``row``'s mesh into a new bodygroup named after it (made unique)."""
-    leave_bodygroup(settings, row.obj)
-    base, names = bodygroup_name(row), {g.name for g in settings.bodygroups}
-    group = settings.bodygroups.add()
-    group.name = next(name for name in chain([base], (f'{base}_{i}' for i in count(1)))
-                      if name not in names)
-    join_bodygroup(settings, row, group)
 
 
 def _role_changed(row, _context):
@@ -127,9 +94,6 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
     entry_name: StringProperty(
         name='Name', description='Name written to the QC ($model); a $bodygroup '
                                  "mesh's starting bodygroup name")
-    bodygroup_index: IntProperty(
-        name='Bodygroup', get=_get_bodygroup, set=_set_bodygroup, options=set(),
-        description="Index of this mesh's bodygroup (the popover list's highlight)")
     eye_bone: StringProperty(name='Bone', description='Bone the eyeball turns with, usually the head')
     eye_diameter: FloatProperty(name='Diameter', min=0.0, precision=4, subtype='DISTANCE',
                                 description='Eyeball diameter in Blender units')
@@ -215,6 +179,7 @@ class SCB_Settings(bpy.types.PropertyGroup):
     materials: CollectionProperty(type=SCB_MaterialRow)
     material_index: IntProperty()
     bodygroups: CollectionProperty(type=SCB_Bodygroup)
+    bodygroup_index: IntProperty()
 
 
 classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_Settings)

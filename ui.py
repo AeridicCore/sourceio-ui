@@ -11,8 +11,8 @@ from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_con
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
-from .properties import move_to_bodygroup, move_to_new_bodygroup
-from .scan import mesh_shapes
+from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
+                   split_into_own_bodygroup, unique_bodygroup_name)
 
 _LIST_PREVIEW = 5
 
@@ -38,13 +38,9 @@ def draw_eye_shader(layout, material_row):
     row.prop_enum(material_row, 'shader', 'EYEREFRACT')
 
 
-def draw_bodygroup_button(layout, row):
-    """The popover button of a $bodygroup row, showing its bodygroup's name."""
-    groups = row.id_data.sio_character.bodygroups
-    index = row.bodygroup_index
-    layout.context_pointer_set('scb_row', row)
-    layout.popover('SCB_PT_bodygroup', text=groups[index].name if index >= 0 else '(none)',
-                   icon='GROUP')
+def _bodygroup_of(settings, obj):
+    return next((group for group in settings.bodygroups
+                 if any(choice.obj == obj for choice in group.choices)), None)
 
 
 class SCB_UL_meshes(bpy.types.UIList):
@@ -58,10 +54,8 @@ class SCB_UL_meshes(bpy.types.UIList):
         split.label(text=item.obj.name, icon='MESH_DATA')
         split = split.split(factor=0.45, align=True)
         split.prop(item, 'role', text='')
-        if item.role == 'BODYGROUP':
-            draw_bodygroup_button(split, item)
-        else:
-            split.label(text='')
+        group = _bodygroup_of(data, item.obj) if item.role == 'BODYGROUP' else None
+        split.label(text=group.name if group else '', icon='GROUP' if group else 'NONE')
 
 
 class SCB_UL_materials(bpy.types.UIList):
@@ -80,29 +74,14 @@ class SCB_UL_materials(bpy.types.UIList):
             row.prop(item, 'shader', text='')
 
 
-def _popover_row(context):
-    """``(index, row)`` the bodygroup popover is for: the row whose button
-    opened it, else the selected row."""
-    settings = context.scene.sio_character
-    row = getattr(context, 'scb_row', None)
-    if row is None and 0 <= settings.mesh_index < len(settings.meshes):
-        row = settings.meshes[settings.mesh_index]
-    index = next((i for i, r in enumerate(settings.meshes) if r == row), -1)
-    return index, row
-
-
 class SCB_UL_bodygroups(bpy.types.UIList):
-    """Bodygroups: move-here button, name (double-click to rename), choice count."""
+    """Bodygroups: name (double-click to rename) and choice count."""
 
-    def draw_item(self, context, layout, data, item, icon, active_data, active_property, index):
-        row_index, row = _popover_row(context)
-        current = row is not None and index == row.bodygroup_index
-        op = layout.operator('sio_character.bodygroup_edit', text='', emboss=False,
-                             icon='RADIOBUT_ON' if current else 'RADIOBUT_OFF')
-        op.action, op.row, op.group = 'MOVE', row_index, index
-        layout.prop(item, 'name', text='', emboss=False)
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property):
+        row = layout.row()
+        row.prop(item, 'name', text='', emboss=False, icon='GROUP')
         number = len(item.choices)
-        layout.label(text=f'{number} choice' if number == 1 else f'{number} choices')
+        row.label(text=f'{number} choice' if number == 1 else f'{number} choices')
 
 
 class SCB_UL_choices(bpy.types.UIList):
@@ -116,20 +95,39 @@ class SCB_UL_choices(bpy.types.UIList):
         """No filter or sort options: the list must show the exported order."""
 
 
+def _selected_objects(context):
+    """Objects selected in the viewport or in any Outliner (which can select
+    hidden and viewport-disabled objects, common for bodygroup alternatives)."""
+    objects = set(context.selected_objects)
+    for area in context.screen.areas if context.screen else ():
+        if area.type != 'OUTLINER':
+            continue
+        region = next(r for r in area.regions if r.type == 'WINDOW')
+        with context.temp_override(area=area, region=region):
+            objects.update(i for i in getattr(context, 'selected_ids', ())
+                           if isinstance(i, bpy.types.Object))
+    return objects
+
+
 class SCB_OT_BodygroupEdit(bpy.types.Operator):
-    """Move a mesh to another bodygroup, to a new one, or reorder its bodygroup"""
+    """Edit the bodygroups with the meshes selected in the viewport or Outliner"""
     bl_idname = 'sio_character.bodygroup_edit'
-    bl_label = 'Edit bodygroup'
+    bl_label = 'Edit bodygroups'
     bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
 
     action: bpy.props.EnumProperty(items=(
-        ('MOVE', 'Move here', 'Move the mesh to this bodygroup (last)'),
-        ('NEW', 'New bodygroup', 'Move the mesh to a new bodygroup named after it'),
+        ('ADD', 'New bodygroup', 'Add a bodygroup with the selected $bodygroup meshes '
+                                 '(empty if none is selected)'),
+        ('DELETE', 'Delete bodygroup', 'Delete the bodygroup; its meshes each get one of '
+                                       'their own'),
+        ('ASSIGN', 'Assign', 'Move the selected $bodygroup meshes to this bodygroup'),
+        ('REMOVE', 'Remove', 'Take the selected meshes out of this bodygroup; each gets '
+                             'one of its own'),
+        ('SELECT', 'Select', "Select this bodygroup's meshes"),
+        ('DESELECT', 'Deselect', "Deselect this bodygroup's meshes"),
         ('UP', 'Move up', 'Move the selected choice up; the first is the default choice'),
         ('DOWN', 'Move down', 'Move the selected choice down'),
     ))
-    row: bpy.props.IntProperty(options={'HIDDEN'})
-    group: bpy.props.IntProperty(options={'HIDDEN'})
 
     @classmethod
     def description(cls, _context, properties):
@@ -137,63 +135,49 @@ class SCB_OT_BodygroupEdit(bpy.types.Operator):
 
     def execute(self, context):
         settings = context.scene.sio_character
-        if not 0 <= self.row < len(settings.meshes):
-            return {'CANCELLED'}
-        row = settings.meshes[self.row]
-        if row.obj is None or row.role != 'BODYGROUP':
-            return {'CANCELLED'}
-        if self.action == 'MOVE':
-            return {'FINISHED'} if move_to_bodygroup(settings, row, self.group) else {'CANCELLED'}
-        if self.action == 'NEW':
-            move_to_new_bodygroup(settings, row)
+        groups = settings.bodygroups
+        selected = _selected_objects(context)
+        rows = [row for row in settings.meshes if row.obj in selected and row.role == 'BODYGROUP']
+        skipped = len(selected) - len(rows)
+        if self.action == 'ADD':
+            name = unique_bodygroup_name(settings, 'bodygroup')
+            groups.add().name = name
+            settings.bodygroup_index = len(groups) - 1
+            assign_to_bodygroup(settings, rows, settings.bodygroup_index)
             return {'FINISHED'}
-        if row.bodygroup_index < 0:
+        if not rows and 0 <= settings.mesh_index < len(settings.meshes):
+            # Nothing usable selected (hidden meshes can't be): the Models-list row.
+            active = settings.meshes[settings.mesh_index]
+            rows = [active] if active.obj is not None and active.role == 'BODYGROUP' else []
+        if not 0 <= settings.bodygroup_index < len(groups):
             return {'CANCELLED'}
-        group = settings.bodygroups[row.bodygroup_index]
-        current = group.choice_index
-        target = current - 1 if self.action == 'UP' else current + 1
-        if 0 <= current < len(group.choices) and 0 <= target < len(group.choices):
-            group.choices.move(current, target)
-            group.choice_index = target
+        group = groups[settings.bodygroup_index]
+        if self.action == 'ASSIGN':
+            moved = assign_to_bodygroup(settings, rows, settings.bodygroup_index)
+            self.report({'INFO'}, f'{moved} assigned' + (f', {skipped} skipped (not $bodygroup)'
+                                                         if skipped else ''))
+        elif self.action == 'REMOVE':
+            members = {choice.obj for choice in group.choices}
+            for row in [row for row in rows if row.obj in members]:
+                split_into_own_bodygroup(settings, row)
+        elif self.action == 'DELETE':
+            members = {choice.obj for choice in group.choices}
+            rows = [row for row in settings.meshes if row.obj in members]
+            if not rows:  # an empty bodygroup made with +
+                remove_bodygroup(settings, settings.bodygroup_index)
+            for row in rows:  # the last one leaves the bodygroup empty, which deletes it
+                split_into_own_bodygroup(settings, row)
+        elif self.action in {'SELECT', 'DESELECT'}:
+            for choice in group.choices:
+                if choice.obj is not None and choice.obj.name in context.view_layer.objects:
+                    choice.obj.select_set(self.action == 'SELECT')
+        else:
+            current = group.choice_index
+            target = current - 1 if self.action == 'UP' else current + 1
+            if 0 <= current < len(group.choices) and 0 <= target < len(group.choices):
+                group.choices.move(current, target)
+                group.choice_index = target
         return {'FINISHED'}
-
-
-class SCB_PT_bodygroup(bpy.types.Panel):
-    """Popover of a $bodygroup mesh: its bodygroup (move, rename, add), the
-    bodygroup's choice order and Blank."""
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'HEADER'
-    bl_label = 'Bodygroup'
-    bl_ui_units_x = 14
-
-    def draw(self, context):
-        settings = context.scene.sio_character
-        layout = self.layout
-        index, row = _popover_row(context)
-        if row is None or row.obj is None or row.role != 'BODYGROUP':
-            layout.label(text='Not a $bodygroup mesh')
-            return
-        edit = 'sio_character.bodygroup_edit'
-        layout.label(text=f'Bodygroup of {row.obj.name}', icon='MESH_DATA')
-        line = layout.row()
-        line.template_list('SCB_UL_bodygroups', 'popover', settings, 'bodygroups',
-                           row, 'bodygroup_index', rows=5)
-        op = line.column(align=True).operator(edit, text='', icon='ADD')
-        op.action, op.row = 'NEW', index
-        layout.label(text='Circle moves the mesh; double-click renames', icon='INFO')
-        if row.bodygroup_index < 0:
-            return
-        group = settings.bodygroups[row.bodygroup_index]
-        layout.label(text=f'Choices of "{group.name}"')
-        line = layout.row()
-        line.template_list('SCB_UL_choices', 'popover', group, 'choices', group, 'choice_index',
-                           rows=2)
-        if len(group.choices) > 1:
-            col = line.column(align=True)
-            for action, icon in (('UP', 'TRIA_UP'), ('DOWN', 'TRIA_DOWN')):
-                op = col.operator(edit, text='', icon=icon)
-                op.action, op.row = action, index
-        layout.prop(group, 'blank')
 
 
 class _Panel:
@@ -336,9 +320,46 @@ class SCB_PT_meshes(_Panel, bpy.types.Panel):
         col.use_property_split = True
         col.label(text=row.obj.name, icon='MESH_DATA')
         if row.role == 'BODYGROUP':
-            draw_bodygroup_button(col.row(), row)
+            group = _bodygroup_of(settings, row.obj)
+            col.label(text=f'Bodygroup: {group.name if group else "(none, scan again)"}',
+                      icon='GROUP')
         else:
             col.prop(row, 'entry_name', text='QC name')
+
+
+class SCB_PT_bodygroups(_Panel, bpy.types.Panel):
+    """Bodygroups: names, which meshes (by viewport selection), order, Blank."""
+    bl_label = 'Bodygroups'
+    bl_parent_id = 'SCB_PT_meshes'
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        edit = 'sio_character.bodygroup_edit'
+        line = layout.row()
+        line.template_list('SCB_UL_bodygroups', '', settings, 'bodygroups',
+                           settings, 'bodygroup_index', rows=4)
+        col = line.column(align=True)
+        col.operator(edit, text='', icon='ADD').action = 'ADD'
+        col.operator(edit, text='', icon='REMOVE').action = 'DELETE'
+        if not 0 <= settings.bodygroup_index < len(settings.bodygroups):
+            return
+        group = settings.bodygroups[settings.bodygroup_index]
+        line = layout.row()
+        sub = line.row(align=True)
+        sub.operator(edit, text='Assign').action = 'ASSIGN'
+        sub.operator(edit, text='Remove').action = 'REMOVE'
+        sub = line.row(align=True)
+        sub.operator(edit, text='Select').action = 'SELECT'
+        sub.operator(edit, text='Deselect').action = 'DESELECT'
+        layout.label(text=f'Choices of "{group.name}"')
+        line = layout.row()
+        line.template_list('SCB_UL_choices', '', group, 'choices', group, 'choice_index', rows=2)
+        if len(group.choices) > 1:
+            col = line.column(align=True)
+            col.operator(edit, text='', icon='TRIA_UP').action = 'UP'
+            col.operator(edit, text='', icon='TRIA_DOWN').action = 'DOWN'
+        layout.prop(group, 'blank')
 
 
 class SCB_PT_materials(_Panel, bpy.types.Panel):
@@ -576,6 +597,6 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
 
 
 classes = (SCB_UL_meshes, SCB_UL_materials, SCB_UL_bodygroups, SCB_UL_choices,
-           SCB_OT_BodygroupEdit, SCB_PT_bodygroup, SCB_PT_setup, SCB_OT_NewBoneTable,
-           SCB_OT_ImportQci, SCB_PT_meshes, SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes,
+           SCB_OT_BodygroupEdit, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_OT_ImportQci,
+           SCB_PT_meshes, SCB_PT_bodygroups, SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes,
            SCB_PT_build, SCB_OT_OpenTree, SCB_OT_RunSourceIO)
