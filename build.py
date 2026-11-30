@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 import bpy
 
-from .eyes import eye_centre, eye_side, holds_both_eyes
+from .eyes import eye_centre, eye_side, holds_both_eyes, pupil_pivot, temporal_axis
 from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
@@ -338,8 +338,11 @@ def build_tree(scene):
         tree.links.new(geometry(MeshRow(row.obj.name, row.entry_name, 'EYE'), y),
                        entry.inputs['Geometry'])
         # SourceIO takes QC angles (toward the model's right): outward is negative on the left.
+        # Pupil Angle moves the origin sideways; the mesh stays where it is.
+        origin = pupil_pivot(centre, row.eye_diameter / 2,
+                             temporal_axis(settings.rig, row.eye_bone, centre), settings.pupil_angle)
         eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
-                        bone=row.eye_bone, position=centre, diameter=row.eye_diameter,
+                        bone=row.eye_bone, position=origin, diameter=row.eye_diameter,
                         z_angle=-row.iris_angle if side == 'lefteye' else row.iris_angle,
                         iris_size=row.iris_size / row.eye_diameter)
         eyeball.armature, eyeball.material = settings.rig, material

@@ -110,6 +110,15 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
      on an upright head bone; a tilted bone shows its tilt in the first value).
      *Eye range* sets the `eyes_updown` / `eyes_rightleft` controllers'
      range (±90 by default).
+   - *Pupil Angle* (degrees, both eyes, mirrored): how far a pupil looking
+     straight ahead moves toward the outer corners (negative: toward the
+     nose). Source turns the pupil around the exported eyeball centre; when a
+     lattice moves the visible eye away from it, the pupil reaches one corner
+     early and rolls past it while never reaching the other. Build moves the
+     exported centre sideways along the head bone's X by radius × tan(angle);
+     the meshes stay as they are, and the per-eye attachments follow. The hint
+     below it is the angle that centres it under the visible eye (after
+     modifiers), where the pupil travels equally far both ways.
    - Model scale is applied by SourceIO; never add `$scale` yourself.
 5. **Flexes**: how many sliders and flex controllers the model will have.
    Muting a shape key is how you leave a flex out: a name muted on any mesh

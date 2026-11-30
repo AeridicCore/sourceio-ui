@@ -9,7 +9,7 @@ from bpy_extras.io_utils import ImportHelper
 
 from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_controller_count,
                     sourceio_available, sourceio_current)
-from .eyes import eye_centre, eye_side
+from .eyes import centred_pupil_angle, eye_centre, eye_side
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
 from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
                    split_into_own_bodygroup, unique_bodygroup_name)
@@ -448,6 +448,11 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
         col = box.column()
         col.use_property_split = True
         col.prop(settings, 'eye_range')
+        col.prop(settings, 'pupil_angle')
+        if settings.rig is not None and eyes[0].eye_bone in settings.rig.data.bones \
+                and eyes[0].eye_diameter > 0:
+            centred = centred_pupil_angle(eyes[0], settings.rig)
+            col.label(text=f'Centred under the visible eye: {centred:.1f}°', icon='INFO')
         sided = sorted(((eye_side(row.obj, eye_centre(row.obj)), row) for row in eyes),
                        key=lambda item: item[0])
         for side, row in sided:

@@ -194,6 +194,11 @@ class SCB_Settings(bpy.types.PropertyGroup):
     eye_range: FloatProperty(name='Eye range', default=90.0, min=1.0, max=180.0,
                              description='How far eyes_updown and eyes_rightleft turn the '
                                          'eyes, ± degrees')
+    pupil_angle: FloatProperty(
+        name='Pupil Angle', soft_min=-45.0, soft_max=45.0, min=-80.0, max=80.0,
+        description='Degrees a pupil looking straight ahead moves toward the outer corners '
+                    '(negative: toward the nose), by moving the exported eyeball centres sideways; '
+                    'evens out how far the pupils reach when a lattice shapes the eyes')
 
 
 classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_Settings)

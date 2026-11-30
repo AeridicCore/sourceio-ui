@@ -1,5 +1,6 @@
 """Build the SourceIO model definition tree from the scan."""
 
+import math
 import re
 import tempfile
 import time
@@ -14,6 +15,7 @@ from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, p
 from SourceIO.library.utils import datamodel_v2
 from sourceio_character_builder.build import (OUTPUT_NODE_NAME, apply_output_settings,
                                               build_tree, flex_controller_count, linear_to_srgb)
+from sourceio_character_builder.eyes import centred_pupil_angle
 from sourceio_character_builder.flex_plan import PlanError, plan_flex
 from sourceio_character_builder.model_plan import vmt_path
 from sourceio_character_builder.scan import mesh_shapes, scan_scene
@@ -248,6 +250,27 @@ class EyeBuildTest(_EyeScene):
         # QC angles turn toward the model's right: outward is negative on the left eye.
         self.assert_close((diameter, angle, iris), (diameter_bu * SCALE, -3.0, iris_bu * SCALE))
         self.assertAlmostEqual(float(eyes['righteye'][7]), 3.0)
+
+    def test_pupil_angle_moves_each_eyeball_toward_its_outer_corner(self):
+        self.settings.pupil_angle = 20.0
+        eyes = {m[0]: m for m in EYEBALL.findall(self.qc())}
+        shift = fixtures.EYE_RADIUS * math.tan(math.radians(20.0))
+        # Away from the head bone's middle along its X: +X for the left eye, -X for the right
+        self.assert_close(eyes['lefteye'][2:5], (fixtures.EYE_CENTRES['L'] + Vector((shift, 0, 0))) * SCALE)
+        self.assert_close(eyes['righteye'][2:5], (fixtures.EYE_CENTRES['R'] - Vector((shift, 0, 0))) * SCALE)
+        self.settings.pupil_angle = -10.0  # toward the nose
+        eyes = {m[0]: m for m in EYEBALL.findall(self.qc())}
+        shift = fixtures.EYE_RADIUS * math.tan(math.radians(-10.0))
+        self.assert_close(eyes['lefteye'][2:5], (fixtures.EYE_CENTRES['L'] + Vector((shift, 0, 0))) * SCALE)
+
+    def test_centred_pupil_angle_is_measured_from_the_visible_eye(self):
+        # The fixture's Shift modifier moves both visible eyes 0.1 along +X, as a lattice may:
+        # outward for the left eye, toward the nose for the right one
+        want = math.degrees(math.atan(0.1 / fixtures.EYE_RADIUS))
+        self.assertAlmostEqual(centred_pupil_angle(self.row(self.s['eye_l']), self.s['rig']), want, places=2)
+        self.assertAlmostEqual(centred_pupil_angle(self.row(self.s['eye_r']), self.s['rig']), -want, places=2)
+        self.s['eye_l'].modifiers.remove(self.s['eye_l'].modifiers['Shift'])
+        self.assertAlmostEqual(centred_pupil_angle(self.row(self.s['eye_l']), self.s['rig']), 0.0, places=2)
 
     def test_viewtarget_controllers_and_fallback_attachment(self):
         qc = self.qc()

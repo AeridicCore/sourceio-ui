@@ -11,7 +11,7 @@ import re
 import shutil
 import tempfile
 from contextlib import contextmanager
-from math import pi
+from math import atan, degrees, pi, radians, tan
 from statistics import median
 
 import bmesh
@@ -50,6 +50,39 @@ def eye_centre(obj) -> Vector:
     vertices = _original_vertices(obj)
     picked = [co for co, selected in vertices if selected] or [co for co, _ in vertices]
     return _rest_world(obj) @ (sum(picked, Vector()) / len(picked))
+
+
+def temporal_axis(rig, bone_name, centre) -> Vector:
+    """Unit X of ``bone_name`` at rest, pointing to the side ``centre`` is on (toward that eye's
+    outer corner)."""
+    rest = rig.matrix_world @ rig.data.bones[bone_name].matrix_local
+    axis = rest.col[0].xyz.normalized()
+    return axis if (centre - rest.translation).dot(axis) >= 0 else -axis
+
+
+def pupil_pivot(centre, radius, axis, angle) -> Vector:
+    """The eyeball origin exported for Pupil Angle ``angle`` (degrees): ``centre`` moved along
+    ``axis`` by ``radius`` x tan(angle), so a pupil looking straight ahead lands where it would
+    after turning ``angle`` toward the outer corner (negative: toward the nose)."""
+    return centre + axis * radius * tan(radians(angle))
+
+
+def centred_pupil_angle(row, rig) -> float:
+    """The Pupil Angle that puts the eyeball origin under the visible eye: the middle of the mesh
+    after its modifiers (a lattice may move it), across the head."""
+    obj = row.obj
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    try:
+        world = _rest_world(obj)  # the same space as eye_centre
+        points = [world @ v.co for v in mesh.vertices]
+    finally:
+        evaluated.to_mesh_clear()
+    low = Vector([min(p[i] for p in points) for i in range(3)])
+    high = Vector([max(p[i] for p in points) for i in range(3)])
+    centre = eye_centre(obj)
+    axis = temporal_axis(rig, row.eye_bone, centre)
+    return degrees(atan(((low + high) / 2 - centre).dot(axis) / (row.eye_diameter / 2)))
 
 
 def eye_diameter(obj, centre) -> float:
