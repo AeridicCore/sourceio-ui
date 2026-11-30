@@ -43,20 +43,20 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    **Scan scene**.
 2. **Meshes**: every mesh deformed by the rig, each as `$model` (always on),
    **$bodygroup** (switchable), **Eye** or **Skip**. *QC name* is a `$model`
-   or Eye mesh's name in the QC and its mesh file name. A `$bodygroup` mesh
-   shows the bodygroup it is in.
+   or Eye mesh's name in the QC and its mesh file name. A `$bodygroup` row
+   has a third column: its bodygroup. Pick another bodygroup there to move
+   the mesh (it goes last), or **New bodygroup** for one named after the
+   mesh. Every `$bodygroup` mesh is in exactly one bodygroup: setting a mesh
+   to `$bodygroup` (or Scan) puts it in the bodygroup named after it, and a
+   bodygroup left without meshes is deleted.
 
-   **Bodygroups**: the list of `$bodygroup`s. **+** adds one (double-click
-   to rename), **−** deletes it. Below, the selected bodygroup's choices:
-   **+** adds a `$bodygroup` mesh that is in no bodygroup yet, **−** takes
-   one out, and with two or more choices the arrows reorder them; the first
-   is the one SFM shows by default. **Blank** adds a switched-off choice
-   last. Scan puts every `$bodygroup` mesh that is in no bodygroup into the
-   bodygroup named after it (created if needed), so single-mesh bodygroups
-   need no clicks; to regroup, remove the mesh from its bodygroup and add it
-   to another. A choice's mesh file is named after its object. Empty
-   bodygroups are not written; Build refuses a `$bodygroup` mesh that is in
-   none.
+   **Bodygroups**: the bodygroups (double-click to rename) and the selected
+   one's choices; with two or more, the arrows reorder them, and the first is
+   the one SFM shows by default. **Blank** adds a switched-off choice last. A
+   choice's mesh file is named after its object.
+
+   SFM also lists every `$model` (and each Eye) as a bodygroup with one
+   choice: studiomdl makes each `$model` a bodypart, as in any compiled model.
 3. **Materials**: the VMT shader per material. The base texture and normal
    map are read from the material's Principled BSDF. A material with no
    texture gets a 32×32 texture of its base colour. VMTs and VTFs are named

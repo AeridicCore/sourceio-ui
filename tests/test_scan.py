@@ -67,7 +67,7 @@ class ScanTest(unittest.TestCase):
     def test_rescan_preserves_edits(self):
         group = self.settings.bodygroups[0]
         group.name, group.blank = 'top', False
-        self.settings.bodygroups.add().name = 'empty'  # set up ahead of its meshes
+        self.settings.bodygroups.add().name = 'empty'  # a 0.5.0 file's empty group
         head_mat = self.material_row('head')
         head_mat.shader = 'UNLIT'
         override = bpy.data.images.new('override', 4, 4)
@@ -76,7 +76,7 @@ class ScanTest(unittest.TestCase):
         scan_scene(self.scene)
         self.assertEqual([(g.name, [c.obj for c in g.choices], g.blank)
                           for g in self.settings.bodygroups],
-                         [('top', [self.s['shirt']], False), ('empty', [], True)])
+                         [('top', [self.s['shirt']], False)])
         self.assertEqual(self.material_row('head').shader, 'UNLIT')
         self.assertEqual(self.material_row('head').base_image, override)
         self.assertEqual(len(self.settings.meshes), 3)
@@ -170,63 +170,65 @@ class ScanTest(unittest.TestCase):
 
     def test_scan_groups_loose_meshes_by_name(self):
         # A 0.4.0 file: rows named alike share a group, Blank kept from the row.
-        self.settings.bodygroups.clear()
         head = self.row(self.s['head'])
-        head.role = 'BODYGROUP'
         head.entry_name = 'shirt'
         head['blank'] = False
+        head.role = 'BODYGROUP'
+        self.settings.bodygroups.clear()
         scan_scene(self.scene)
         self.assertEqual([(g.name, [c.obj for c in g.choices], g.blank)
                           for g in self.settings.bodygroups],
                          [('shirt', [self.s['head'], self.s['shirt']], False)])
 
-    def test_rescan_drops_deleted_choices(self):
+    def test_rescan_drops_deleted_and_non_bodygroup_choices(self):
+        self.settings.bodygroups[0].choices.add().obj = self.s['head']  # a 0.5.0 greyed choice
         bpy.data.objects.remove(self.s['shirt'])
         scan_scene(self.scene)
-        self.assertEqual([len(g.choices) for g in self.settings.bodygroups], [0])
+        self.assertEqual(len(self.settings.bodygroups), 0)
 
-    def edit(self, action, obj_name=''):
-        return bpy.ops.sio_character.bodygroup_edit(action=action, obj_name=obj_name)
+    def groups(self):
+        return [(g.name, [c.obj.name for c in g.choices]) for g in self.settings.bodygroups]
 
-    def choices(self, index):
-        return [c.obj.name for c in self.settings.bodygroups[index].choices]
+    def test_role_change_joins_and_leaves(self):
+        head = self.row(self.s['head'])
+        head.role = 'BODYGROUP'
+        self.assertEqual(self.groups(), [('shirt', ['shirt']), ('head_x', ['ReVAmped_head_x'])])
+        self.settings.bodygroup_index = 1
+        head.role = 'MODEL'
+        self.assertEqual(self.groups(), [('shirt', ['shirt'])])
+        self.assertEqual(self.settings.bodygroup_index, 0)
 
-    def test_new_group_gets_a_free_name_and_is_active(self):
-        self.edit('ADD_GROUP')
-        self.edit('ADD_GROUP')
-        self.assertEqual([g.name for g in self.settings.bodygroups],
-                         ['shirt', 'bodygroup', 'bodygroup_1'])
-        self.assertEqual(self.settings.bodygroup_index, 2)
+    def test_dropdown_moves_the_mesh_and_drops_the_empty_group(self):
+        body, head = self.row(self.s['body']), self.row(self.s['head'])
+        body.role = head.role = 'BODYGROUP'
+        self.assertEqual([g.name for g in self.settings.bodygroups], ['shirt', 'body_x', 'head_x'])
+        self.assertEqual(body.bodygroup, 'G1')
+        body.bodygroup = 'G2'  # body_x (before head_x) empties: the mesh still lands in head_x
+        self.assertEqual(self.groups(), [('shirt', ['shirt']),
+                                         ('head_x', ['ReVAmped_head_x', 'ReVAmped_body_x'])])
+        self.assertEqual(body.bodygroup, 'G1')
 
-    def test_add_only_takes_a_loose_bodygroup_mesh(self):
-        self.edit('ADD_GROUP')
-        with self.assertRaises(RuntimeError):  # already in "shirt"
-            self.edit('ADD', self.s['shirt'].name)
-        with self.assertRaises(RuntimeError):  # a $model
-            self.edit('ADD', self.s['head'].name)
-        self.row(self.s['head']).role = 'BODYGROUP'
-        self.edit('ADD', self.s['head'].name)
-        self.assertEqual(self.choices(1), [self.s['head'].name])
+    def test_new_bodygroup_gets_a_free_name(self):
+        head = self.row(self.s['head'])
+        head.role = 'BODYGROUP'
+        head.bodygroup = 'G0'  # into shirt
+        head.entry_name = 'shirt'  # its name is taken by the group it is in
+        head.bodygroup = 'NEW'
+        self.assertEqual(self.groups(), [('shirt', ['shirt']), ('shirt_1', ['ReVAmped_head_x'])])
 
-    def test_reorder_and_remove(self):
-        self.row(self.s['head']).role = 'BODYGROUP'
-        self.settings.bodygroup_index = 0
-        self.edit('ADD', self.s['head'].name)  # becomes the active choice
+    def test_reorder(self):
+        head = self.row(self.s['head'])
+        head.role = 'BODYGROUP'
+        head.bodygroup = 'G0'
         group = self.settings.bodygroups[0]
-        self.assertEqual(group.choice_index, 1)
-        self.edit('DOWN')  # already last: nothing moves
-        self.edit('UP')
-        self.assertEqual(self.choices(0), [self.s['head'].name, self.s['shirt'].name])
-        self.assertEqual(group.choice_index, 0)
-        self.edit('UP')  # already first
         group.choice_index = 1
-        self.edit('REMOVE')
-        self.assertEqual((self.choices(0), group.choice_index), ([self.s['head'].name], 0))
-
-    def test_remove_group_keeps_index_in_range(self):
-        self.edit('ADD_GROUP')
-        self.edit('REMOVE_GROUP')
-        self.assertEqual((len(self.settings.bodygroups), self.settings.bodygroup_index), (1, 0))
+        edit = bpy.ops.sio_character.bodygroup_edit
+        edit(action='DOWN')  # already last: nothing moves
+        edit(action='UP')
+        self.assertEqual(self.groups(), [('shirt', ['ReVAmped_head_x', 'shirt'])])
+        self.assertEqual(group.choice_index, 0)
+        edit(action='UP')  # already first
+        self.assertEqual(self.groups(), [('shirt', ['ReVAmped_head_x', 'shirt'])])
 
 
 class EyeScanTest(unittest.TestCase):

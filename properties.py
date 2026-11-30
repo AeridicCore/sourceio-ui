@@ -1,12 +1,14 @@
 """Scene-level settings and the editable rows filled by Scan."""
 
+from itertools import chain, count
+
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        FloatProperty, FloatVectorProperty, IntProperty,
                        PointerProperty, StringProperty)
 
 from .eyes import eye_bone, eye_centre, eye_diameter, iris_coverage
-from .scan import trace_base
+from .scan import join_bodygroup, leave_bodygroup, trace_base
 
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
@@ -43,12 +45,63 @@ _COMPILERS = (
 )
 
 
+def _group_index(settings, obj):
+    return next((i for i, g in enumerate(settings.bodygroups)
+                 if any(c.obj == obj for c in g.choices)), None)
+
+
+# Enum item strings must stay referenced while Blender shows them, so only the
+# items callback replaces a row's cached list.
+_bodygroup_items = {}
+
+
+def _bodygroup_choices(row, _context):
+    groups = row.id_data.sio_character.bodygroups
+    items = [(f'G{i}', g.name, f'Move to bodygroup {g.name}', 'GROUP', i)
+             for i, g in enumerate(groups)]
+    items.append(('NEW', 'New bodygroup', 'Move to a new bodygroup named after this mesh',
+                  'ADD', len(groups)))
+    _bodygroup_items[row.as_pointer()] = items
+    return items
+
+
+def _get_bodygroup(row):
+    settings = row.id_data.sio_character
+    index = _group_index(settings, row.obj)
+    return len(settings.bodygroups) if index is None else index
+
+
+def _set_bodygroup(row, number):
+    settings = row.id_data.sio_character
+    current = _group_index(settings, row.obj)
+    if number == current:
+        return
+    new = number >= len(settings.bodygroups)
+    deleted = leave_bodygroup(settings, row.obj)
+    if new:
+        names = {g.name for g in settings.bodygroups}
+        group = settings.bodygroups.add()
+        group.name = next(name for name in chain([row.entry_name], (
+            f'{row.entry_name}_{i}' for i in count(1))) if name not in names)
+    else:
+        group = settings.bodygroups[number - (deleted is not None and deleted < number)]
+    join_bodygroup(settings, row, group)
+
+
 def _role_changed(row, _context):
-    """A row that becomes an Eye: its materials get an eye shader (Eyes unless
-    already EyeRefract), and the eye is measured the first time (diameter 0)."""
+    """A row becomes $bodygroup: it joins the bodygroup named after it; it stops
+    being one: it leaves its bodygroup. A row that becomes an Eye: its
+    materials get an eye shader (Eyes unless already EyeRefract), and the eye
+    is measured the first time (diameter 0)."""
+    settings = row.id_data.sio_character
+    if row.obj is not None:
+        grouped = _group_index(settings, row.obj) is not None
+        if row.role == 'BODYGROUP' and not grouped and row.entry_name:
+            join_bodygroup(settings, row)
+        elif row.role != 'BODYGROUP' and grouped:
+            leave_bodygroup(settings, row.obj)
     if row.role != 'EYE' or row.obj is None:
         return
-    settings = row.id_data.sio_character
     for material_row in settings.materials:
         if (material_row.shader not in ('EYES', 'EYEREFRACT')
                 and any(slot.material == material_row.mat for slot in row.obj.material_slots)):
@@ -81,6 +134,9 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
     entry_name: StringProperty(
         name='Name', description='Name written to the QC ($model); a $bodygroup '
                                  "mesh's starting bodygroup name")
+    bodygroup: EnumProperty(
+        name='Bodygroup', items=_bodygroup_choices, get=_get_bodygroup, set=_set_bodygroup,
+        description='The bodygroup this mesh is a choice of')
     eye_bone: StringProperty(name='Bone', description='Bone the eyeball turns with, usually the head')
     eye_diameter: FloatProperty(name='Diameter', min=0.0, precision=4, subtype='DISTANCE',
                                 description='Eyeball diameter in Blender units')

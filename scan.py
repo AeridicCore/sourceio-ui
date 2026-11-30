@@ -145,6 +145,36 @@ def _default_roles(objects):
     return roles
 
 
+def leave_bodygroup(settings, obj):
+    """Take ``obj`` out of its bodygroup; a group left empty is deleted.
+    Returns the deleted group's index, or ``None``."""
+    groups = settings.bodygroups
+    for index, group in enumerate(groups):
+        choice = next((i for i, c in enumerate(group.choices) if c.obj == obj), None)
+        if choice is None:
+            continue
+        group.choices.remove(choice)
+        group.choice_index = max(min(group.choice_index, len(group.choices) - 1), 0)
+        if group.choices:
+            return None
+        groups.remove(index)
+        settings.bodygroup_index = max(min(settings.bodygroup_index, len(groups) - 1), 0)
+        return index
+    return None
+
+
+def join_bodygroup(settings, row, group=None):
+    """Append ``row``'s mesh to ``group``; by default the group named after the
+    row, created when missing (Blank from a 0.4.0 row's old ``blank`` value)."""
+    groups = settings.bodygroups
+    if group is None:
+        group = next((g for g in groups if g.name == row.entry_name), None)
+    if group is None:
+        group = groups.add()
+        group.name, group.blank = row.entry_name, bool(row.get('blank', True))
+    group.choices.add().obj = row.obj
+
+
 def scan_scene(scene):
     """Refresh ``scene.sio_character`` rows from the scene, keeping user edits."""
     settings = scene.sio_character
@@ -162,26 +192,28 @@ def scan_scene(scene):
     for obj in objects:
         if obj not in known:
             row = settings.meshes.add()
-            row.obj, row.role = obj, roles[obj]
-            row.entry_name = default_entry_name(obj.name)
+            row.obj, row.entry_name = obj, default_entry_name(obj.name)
+            row.role = roles[obj]  # after the name: a $bodygroup joins the group named after it
 
-    # Bodygroups: drop choices whose object left, then give every $bodygroup
-    # mesh in no group the group named after its row (0.4.0 files keep their
-    # grouping this way, with Blank from the old row property).
-    grouped = set()
-    for group in settings.bodygroups:
+    # Bodygroups: every $bodygroup mesh is in exactly one, and none is empty.
+    # Drop choices whose object left or is no longer $bodygroup (0.5.0 kept
+    # them greyed), delete emptied groups, then group the meshes in none by
+    # their row name (0.4.0 files keep their grouping this way).
+    switchable = {row.obj for row in settings.meshes if row.role == 'BODYGROUP'}
+    for group_index in reversed(range(len(settings.bodygroups))):
+        group = settings.bodygroups[group_index]
         for index in reversed(range(len(group.choices))):
-            if group.choices[index].obj not in objects:
+            if group.choices[index].obj not in switchable:
                 group.choices.remove(index)
-        grouped.update(choice.obj for choice in group.choices)
-        group.choice_index = min(group.choice_index, max(len(group.choices) - 1, 0))
+        if not group.choices:
+            settings.bodygroups.remove(group_index)
+        else:
+            group.choice_index = min(group.choice_index, len(group.choices) - 1)
+    settings.bodygroup_index = max(min(settings.bodygroup_index, len(settings.bodygroups) - 1), 0)
+    grouped = {choice.obj for group in settings.bodygroups for choice in group.choices}
     for row in settings.meshes:
         if row.role == 'BODYGROUP' and row.obj not in grouped:
-            group = next((g for g in settings.bodygroups if g.name == row.entry_name), None)
-            if group is None:
-                group = settings.bodygroups.add()
-                group.name, group.blank = row.entry_name, bool(row.get('blank', True))
-            group.choices.add().obj = row.obj
+            join_bodygroup(settings, row)
 
     materials = list(dict.fromkeys(slot.material for obj in objects
                                    for slot in obj.material_slots if slot.material))

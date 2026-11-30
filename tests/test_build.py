@@ -135,10 +135,10 @@ class BuildTest(unittest.TestCase):
         self.assertRegex(qc, r'\$bodygroup "shirt"\s*\{\s*studio "[^"]*shirt[^"]*"\s*\}')
 
     def test_bodygroup_choices_in_group_order(self):
-        next(r for r in self.settings.meshes if r.obj == self.s['head']).role = 'BODYGROUP'
-        group = self.settings.bodygroups[0]
-        group.name = 'top'
-        group.choices.add().obj = self.s['head']  # after shirt, though head is listed first
+        head = next(r for r in self.settings.meshes if r.obj == self.s['head'])
+        head.role = 'BODYGROUP'
+        self.settings.bodygroups[0].name = 'top'
+        head.bodygroup = 'G0'  # after shirt, though head is listed first
         qc = plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
         self.assertRegex(qc, r'\$bodygroup "top"\s*\{\s*studio "[^"]*shirt[^"]*"\s*'
                              r'studio "[^"]*head_x[^"]*"\s*blank\s*\}')
