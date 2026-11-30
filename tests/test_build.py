@@ -272,6 +272,17 @@ class EyeBuildTest(_EyeScene):
         # Written as (y, -x, z): studiomdl swaps it back onto the point
         self.assert_close(match.groups(), Vector((target.y, -target.x, target.z)) * SCALE)
 
+    def test_stored_eye_position_wins_over_a_leftover_node_empty(self):
+        tree = build_tree(self.scene)
+        output = tree.nodes[OUTPUT_NODE_NAME]
+        leftover = bpy.data.objects.new('leftover', None)  # SourceIO's own Place, never stored
+        self.scene.collection.objects.link(leftover)
+        output.eye_position_empty = leftover
+        self.settings.eye_position, self.settings.use_eye_position = (0.0, -0.1, 1.63), True
+        apply_output_settings(output, self.settings)  # what Run does
+        self.assertIsNone(output.eye_position_empty)
+        self.assertIn(leftover.name, bpy.data.objects)  # not ours to delete
+
     def test_place_then_store_eye_position(self):
         centres = list(fixtures.EYE_CENTRES.values())
         between = sum(centres, centres[0] * 0) / 2

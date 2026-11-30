@@ -240,9 +240,11 @@ def apply_output_settings(output, settings):
     output.compiler_backend = settings.compiler
     output.compiler_command = settings.compiler_command
     output.bst_engine_root = settings.bst_engine_root
-    # Unplaced: SourceIO puts the eyes attachment between the eyes and warns.
+    # Unplaced: SourceIO puts the eyes attachment between the eyes and warns. The Eyes panel owns
+    # the eye position: an empty left by the node's own Place button would override it.
     output.use_eye_position = settings.use_eye_position
     output.eye_position = settings.eye_position
+    output.eye_position_empty = None
     output.eye_range = settings.eye_range
     eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
     for node in output.id_data.nodes:
