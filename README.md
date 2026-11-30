@@ -41,19 +41,22 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    `.qci` (e.g. `bip_ify.qci`) into the Text, skipping bones the rig doesn't
    have; a rename from the file replaces the same bone's line. Press
    **Scan scene**.
-2. **Meshes**: every mesh deformed by the rig, each as `$model` (always on),
+2. **Models**: every mesh deformed by the rig, each as `$model` (always on),
    **$bodygroup** (switchable), **Eye** or **Skip**. *QC name* is a `$model`
    or Eye mesh's name in the QC and its mesh file name. A `$bodygroup` row
-   has a third column: its bodygroup. Pick another bodygroup there to move
-   the mesh (it goes last), or **New bodygroup** for one named after the
-   mesh. Every `$bodygroup` mesh is in exactly one bodygroup: setting a mesh
-   to `$bodygroup` (or Scan) puts it in the bodygroup named after it, and a
-   bodygroup left without meshes is deleted.
+   has a third column: its bodygroup. Click it to open the bodygroup popover
+   (also under the list for the selected mesh):
+   - the bodygroups: click a circle to move the mesh there (it goes last),
+     double-click a name to rename it; **+** moves the mesh to a new
+     bodygroup named after it;
+   - the mesh's bodygroup choices: with two or more, the arrows reorder them,
+     and the first is the one SFM shows by default; **Blank** adds a
+     switched-off choice last.
 
-   **Bodygroups**: the bodygroups (double-click to rename) and the selected
-   one's choices; with two or more, the arrows reorder them, and the first is
-   the one SFM shows by default. **Blank** adds a switched-off choice last. A
-   choice's mesh file is named after its object.
+   Every `$bodygroup` mesh is in exactly one bodygroup: setting a mesh to
+   `$bodygroup` (or Scan) puts it in the bodygroup named after it, and a
+   bodygroup left without meshes is deleted. A choice's mesh file is named
+   after its object.
 
    SFM also lists every `$model` (and each Eye) as a bodygroup with one
    choice: studiomdl makes each `$model` a bodypart, as in any compiled model.

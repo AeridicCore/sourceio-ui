@@ -189,53 +189,54 @@ class ScanTest(unittest.TestCase):
     def groups(self):
         return [(g.name, [c.obj.name for c in g.choices]) for g in self.settings.bodygroups]
 
+    def edit(self, action, key, group=0):
+        row = next(i for i, r in enumerate(self.settings.meshes) if r.obj == self.s[key])
+        return bpy.ops.sio_character.bodygroup_edit(action=action, row=row, group=group)
+
     def test_role_change_joins_and_leaves(self):
         head = self.row(self.s['head'])
         head.role = 'BODYGROUP'
         self.assertEqual(self.groups(), [('shirt', ['shirt']), ('head_x', ['ReVAmped_head_x'])])
-        self.settings.bodygroup_index = 1
         head.role = 'MODEL'
         self.assertEqual(self.groups(), [('shirt', ['shirt'])])
-        self.assertEqual(self.settings.bodygroup_index, 0)
 
-    def test_dropdown_moves_the_mesh_and_drops_the_empty_group(self):
+    def test_picking_a_bodygroup_moves_the_mesh_and_drops_the_empty_group(self):
         body, head = self.row(self.s['body']), self.row(self.s['head'])
         body.role = head.role = 'BODYGROUP'
         self.assertEqual([g.name for g in self.settings.bodygroups], ['shirt', 'body_x', 'head_x'])
-        self.assertEqual(body.bodygroup, 'G1')
-        body.bodygroup = 'G2'  # body_x (before head_x) empties: the mesh still lands in head_x
+        self.assertEqual(body.bodygroup_index, 1)
+        self.edit('MOVE', 'body', 2)  # body_x (before head_x) empties: the mesh still lands in head_x
         self.assertEqual(self.groups(), [('shirt', ['shirt']),
                                          ('head_x', ['ReVAmped_head_x', 'ReVAmped_body_x'])])
-        self.assertEqual(body.bodygroup, 'G1')
+        self.assertEqual(body.bodygroup_index, 1)
+        self.assertEqual(self.edit('MOVE', 'body', 7), {'CANCELLED'})  # out of range
+        body.bodygroup_index = 0  # the list's highlight: clicking a row doesn't move the mesh
+        self.assertEqual(body.bodygroup_index, 1)
 
     def test_new_bodygroup_gets_a_free_name(self):
         head = self.row(self.s['head'])
         head.role = 'BODYGROUP'
-        head.bodygroup = 'G0'  # into shirt
+        self.edit('MOVE', 'head', 0)  # into shirt
         head.entry_name = 'shirt'  # its name is taken by the group it is in
-        head.bodygroup = 'NEW'
+        self.edit('NEW', 'head')
         self.assertEqual(self.groups(), [('shirt', ['shirt']), ('shirt_1', ['ReVAmped_head_x'])])
+        self.edit('NEW', 'shirt')  # alone in its group: the name comes back, no empty group
+        self.assertEqual(self.groups(), [('shirt_1', ['ReVAmped_head_x']), ('shirt', ['shirt'])])
 
-    def test_reorder(self):
-        head = self.row(self.s['head'])
-        head.role = 'BODYGROUP'
-        head.bodygroup = 'G0'
+    def test_reorder_acts_on_the_rows_bodygroup(self):
+        head, body = self.row(self.s['head']), self.row(self.s['body'])
+        head.role = body.role = 'BODYGROUP'
+        self.edit('MOVE', 'head', 0)  # shirt: [shirt, head]
         group = self.settings.bodygroups[0]
         group.choice_index = 1
-        edit = bpy.ops.sio_character.bodygroup_edit
-        edit(action='DOWN')  # already last: nothing moves
-        edit(action='UP')
-        self.assertEqual(self.groups(), [('shirt', ['ReVAmped_head_x', 'shirt'])])
+        self.edit('DOWN', 'shirt')  # already last: nothing moves
+        self.edit('UP', 'shirt')
+        self.assertEqual(self.groups()[0], ('shirt', ['ReVAmped_head_x', 'shirt']))
         self.assertEqual(group.choice_index, 0)
-        edit(action='UP')  # already first
-        self.assertEqual(self.groups(), [('shirt', ['ReVAmped_head_x', 'shirt'])])
-
-    def test_deleting_an_earlier_group_keeps_the_selection(self):
-        body, head, eye = (self.row(self.s[key]) for key in ('body', 'head', 'eye'))
-        body.role = head.role = eye.role = 'BODYGROUP'  # shirt, body_x, head_x, eye.l
-        self.settings.bodygroup_index = 2  # head_x
-        body.bodygroup = 'G0'  # body_x empties and goes
-        self.assertEqual(self.settings.bodygroups[self.settings.bodygroup_index].name, 'head_x')
+        self.edit('UP', 'head')  # already first
+        self.assertEqual(self.groups()[0], ('shirt', ['ReVAmped_head_x', 'shirt']))
+        self.edit('DOWN', 'body')  # body's own group (one choice) is untouched
+        self.assertEqual(self.groups()[0], ('shirt', ['ReVAmped_head_x', 'shirt']))
 
     def test_scan_groups_existing_rows_before_new_meshes(self):
         self.settings.bodygroups.clear()  # a 0.4.0 file

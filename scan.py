@@ -145,13 +145,6 @@ def _default_roles(objects):
     return roles
 
 
-def _remove_bodygroup(settings, index):
-    """Delete bodygroup ``index``; the panel keeps the same group selected."""
-    settings.bodygroups.remove(index)
-    selected = settings.bodygroup_index - (index < settings.bodygroup_index)
-    settings.bodygroup_index = max(min(selected, len(settings.bodygroups) - 1), 0)
-
-
 def leave_bodygroup(settings, obj):
     """Take ``obj`` out of its bodygroup; a group left empty is deleted.
     Returns the deleted group's index, or ``None``."""
@@ -163,7 +156,7 @@ def leave_bodygroup(settings, obj):
         group.choice_index = max(min(group.choice_index, len(group.choices) - 1), 0)
         if group.choices:
             return None
-        _remove_bodygroup(settings, index)
+        settings.bodygroups.remove(index)
         return index
     return None
 
@@ -211,7 +204,7 @@ def scan_scene(scene):
             if group.choices[index].obj not in switchable:
                 group.choices.remove(index)
         if not group.choices:
-            _remove_bodygroup(settings, group_index)
+            settings.bodygroups.remove(group_index)
         else:
             group.choice_index = min(group.choice_index, len(group.choices) - 1)
     grouped = {choice.obj for group in settings.bodygroups for choice in group.choices}
