@@ -96,16 +96,21 @@ class SCB_UL_choices(bpy.types.UIList):
 
 
 def _selected_objects(context):
-    """Objects selected in the viewport or in any Outliner (which can select
-    hidden and viewport-disabled objects, common for bodygroup alternatives)."""
+    """Objects selected in the viewport or in an Outliner of any window (which
+    can select hidden and viewport-disabled objects, common for bodygroup
+    alternatives). Only Outliners whose selection follows the viewport count:
+    View Layer or Scenes mode with Sync Selection on."""
     objects = set(context.selected_objects)
-    for area in context.screen.areas if context.screen else ():
-        if area.type != 'OUTLINER':
-            continue
-        region = next(r for r in area.regions if r.type == 'WINDOW')
-        with context.temp_override(area=area, region=region):
-            objects.update(i for i in getattr(context, 'selected_ids', ())
-                           if isinstance(i, bpy.types.Object))
+    for window in context.window_manager.windows:
+        for area in window.screen.areas:
+            space = area.spaces.active
+            if (area.type != 'OUTLINER' or not space.use_sync_select
+                    or space.display_mode not in {'VIEW_LAYER', 'SCENES'}):
+                continue
+            region = next(r for r in area.regions if r.type == 'WINDOW')
+            with context.temp_override(window=window, area=area, region=region):
+                objects.update(i for i in getattr(context, 'selected_ids', ())
+                               if isinstance(i, bpy.types.Object))
     return objects
 
 
@@ -161,11 +166,10 @@ class SCB_OT_BodygroupEdit(bpy.types.Operator):
             for row in [row for row in rows if row.obj in members]:
                 split_into_own_bodygroup(settings, row)
         elif self.action == 'DELETE':
-            members = {choice.obj for choice in group.choices}
-            rows = [row for row in settings.meshes if row.obj in members]
-            if not rows:  # an empty bodygroup made with +
-                remove_bodygroup(settings, settings.bodygroup_index)
-            for row in rows:  # the last one leaves the bodygroup empty, which deletes it
+            members = {choice.obj for choice in group.choices if choice.obj is not None}
+            rows = [row for row in settings.meshes if row.obj is not None and row.obj in members]
+            remove_bodygroup(settings, settings.bodygroup_index)
+            for row in rows:
                 split_into_own_bodygroup(settings, row)
         elif self.action in {'SELECT', 'DESELECT'}:
             for choice in group.choices:

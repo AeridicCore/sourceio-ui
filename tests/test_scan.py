@@ -257,6 +257,19 @@ class ScanTest(unittest.TestCase):
         self.edit('DELETE')
         self.assertEqual(self.groups(), [('head_x', ['ReVAmped_head_x']), ('shirt', ['shirt'])])
 
+    def test_delete_skips_meshes_whose_object_was_deleted(self):
+        self.row(self.s['head']).role = self.row(self.s['body']).role = 'BODYGROUP'
+        self.settings.bodygroup_index = 0
+        self.select('head')
+        self.edit('ASSIGN')  # shirt: [shirt, head]; body_x: [body]
+        bpy.data.objects.remove(self.s['body'])  # no rescan: body_x keeps a deleted choice
+        bpy.data.objects.remove(self.s['head'])  # and so does shirt
+        self.settings.bodygroup_index = next(i for i, g in enumerate(self.settings.bodygroups)
+                                             if g.name == 'shirt')
+        self.edit('DELETE')
+        self.assertEqual([g.name for g in self.settings.bodygroups], ['body_x', 'shirt'])
+        self.assertEqual([c.obj.name for c in self.settings.bodygroups[1].choices], ['shirt'])
+
     def test_select_and_deselect(self):
         self.settings.bodygroup_index = 0
         self.select('head')

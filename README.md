@@ -51,8 +51,9 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    the viewport or Outliner, then **Assign** moves the selected `$bodygroup`
    meshes to it (last, in Models-list order; other selected meshes are
    skipped). Hidden meshes (common for alternatives) can't be selected in the
-   viewport: select them in the Outliner, or, with nothing selected, Assign
-   and Remove use the mesh selected in the Models list. **Remove** takes the
+   viewport: select them in the Outliner (any window, with Sync Selection on),
+   or, when no selected mesh is a `$bodygroup`, Assign and Remove use the
+   mesh selected in the Models list. **Remove** takes the
    selected meshes out; each gets a bodygroup of its own. **Select** /
    **Deselect** pick the bodygroup's meshes in the viewport.
    **+** adds a bodygroup with the selected `$bodygroup` meshes (empty if
