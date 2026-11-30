@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "sourceio_character_builder"
-version = "0.13.0"
+version = "0.13.1"
 name = "SourceIO Character Builder"
 tagline = "Scan a rigged character and build its SourceIO SFM export nodes"
 maintainer = "aeridiccore"

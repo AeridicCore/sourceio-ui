@@ -4,7 +4,7 @@ The generated tree belongs to the add-on: every Build replaces it, so the
 panel, not the nodes, is where the user edits the setup.
 """
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import bpy
 
@@ -72,6 +72,14 @@ def _flex_sync_paused(tree):
         yield
     finally:
         paused.discard(key)
+
+
+def _updates_paused(tree):
+    """SourceIO's ``paused_updates(tree)``: its tree update (which checks the whole tree) runs
+    once when the block ends instead of after every node, link and property. A SourceIO without
+    it updates as before, only slower."""
+    module = sourceio_module('ui.export_nodes.model_tree_nodes')
+    return getattr(module, 'paused_updates', lambda _tree: nullcontext())(tree)
 
 
 def linear_to_srgb(value: float) -> float:
@@ -311,71 +319,72 @@ def build_tree(scene):
     _remove_previous(settings)
     tree = bpy.data.node_groups.new(TREE_PREFIX + scene.name, TREE_TYPE)
     settings.tree = tree
+    with _updates_paused(tree):
+        output = _node(tree, 'SourceIOPropModelNode', (1500, 0),
+                       name=OUTPUT_NODE_NAME, geometry_format='DMX')
+        if settings.bone_table is not None:
+            renames = _node(tree, 'SourceIOBoneRenameNode', (1200, -500), table=settings.bone_table)
+            tree.links.new(renames.outputs['Bone names'], output.inputs['Bone names'])
 
-    output = _node(tree, 'SourceIOPropModelNode', (1500, 0),
-                   name=OUTPUT_NODE_NAME, geometry_format='DMX')
-    if settings.bone_table is not None:
-        renames = _node(tree, 'SourceIOBoneRenameNode', (1200, -500), table=settings.bone_table)
-        tree.links.new(renames.outputs['Bone names'], output.inputs['Bone names'])
+        def geometry(row, y):
+            node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],
+                         basename=row.file)
+            node.rig = settings.rig
+            return node.outputs['Geometry']
 
-    def geometry(row, y):
-        node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],
-                     basename=row.file)
-        node.rig = settings.rig
-        return node.outputs['Geometry']
+        y = 0
+        entries = []
+        for row in parts.models:
+            entry = _node(tree, 'SourceIOModelEntryNode', (300, y), entry_name=row.name,
+                          directive='MODEL')
+            tree.links.new(geometry(row, y), entry.inputs['Geometry'])
+            entries.append(entry.outputs['Model'])
+            y -= 250
+        for row, material, centre, side in eyes:
+            entry = _node(tree, 'SourceIOModelEntryNode', (300, y), entry_name=row.entry_name,
+                          directive='MODEL')
+            tree.links.new(geometry(MeshRow(row.obj.name, row.entry_name, 'EYE'), y),
+                           entry.inputs['Geometry'])
+            # SourceIO takes QC angles (toward the model's right): outward is negative on the left.
+            # Pupil Angle moves the origin sideways; the mesh stays where it is.
+            origin = pupil_pivot(centre, row.eye_diameter / 2,
+                                 temporal_axis(settings.rig, row.eye_bone, centre), settings.pupil_angle)
+            eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
+                            bone=row.eye_bone, position=origin, diameter=row.eye_diameter,
+                            z_angle=-row.iris_angle if side == 'lefteye' else row.iris_angle,
+                            iris_size=row.iris_size * settings.iris_scale / 100 / row.eye_diameter)
+            eyeball.armature, eyeball.material = settings.rig, material
+            tree.links.new(eyeball.outputs['Eyeball'], entry.inputs['Eyeballs'])
+            entries.append(entry.outputs['Model'])
+            y -= 400
+        _link_in_order(tree, entries, output.inputs['Models'])
 
-    y = 0
-    entries = []
-    for row in parts.models:
-        entry = _node(tree, 'SourceIOModelEntryNode', (300, y), entry_name=row.name,
-                      directive='MODEL')
-        tree.links.new(geometry(row, y), entry.inputs['Geometry'])
-        entries.append(entry.outputs['Model'])
-        y -= 250
-    for row, material, centre, side in eyes:
-        entry = _node(tree, 'SourceIOModelEntryNode', (300, y), entry_name=row.entry_name,
-                      directive='MODEL')
-        tree.links.new(geometry(MeshRow(row.obj.name, row.entry_name, 'EYE'), y),
-                       entry.inputs['Geometry'])
-        # SourceIO takes QC angles (toward the model's right): outward is negative on the left.
-        # Pupil Angle moves the origin sideways; the mesh stays where it is.
-        origin = pupil_pivot(centre, row.eye_diameter / 2,
-                             temporal_axis(settings.rig, row.eye_bone, centre), settings.pupil_angle)
-        eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
-                        bone=row.eye_bone, position=origin, diameter=row.eye_diameter,
-                        z_angle=-row.iris_angle if side == 'lefteye' else row.iris_angle,
-                        iris_size=row.iris_size * settings.iris_scale / 100 / row.eye_diameter)
-        eyeball.armature, eyeball.material = settings.rig, material
-        tree.links.new(eyeball.outputs['Eyeball'], entry.inputs['Eyeballs'])
-        entries.append(entry.outputs['Model'])
-        y -= 400
-    _link_in_order(tree, entries, output.inputs['Models'])
+        groups = []
+        for name, choices, blank in parts.bodygroups:
+            group = _node(tree, 'SourceIOPropBodygroupNode', (300, y), bodygroup_name=name)
+            sockets = [geometry(row, y - 200 * index) for index, row in enumerate(choices)]
+            if blank:
+                sockets.append(_node(tree, 'SourceIOPropBlankNode',
+                                     (0, y - 200 * len(choices))).outputs['Blank'])
+            _link_in_order(tree, sockets, group.inputs['Choices'])
+            groups.append(group.outputs['Bodygroup'])
+            y -= 200 * (len(choices) + 1) + 50
+        _link_in_order(tree, groups, output.inputs['Bodygroups'])
 
-    groups = []
-    for name, choices, blank in parts.bodygroups:
-        group = _node(tree, 'SourceIOPropBodygroupNode', (300, y), bodygroup_name=name)
-        sockets = [geometry(row, y - 200 * index) for index, row in enumerate(choices)]
-        if blank:
-            sockets.append(_node(tree, 'SourceIOPropBlankNode',
-                                 (0, y - 200 * len(choices))).outputs['Blank'])
-        _link_in_order(tree, sockets, group.inputs['Choices'])
-        groups.append(group.outputs['Bodygroup'])
-        y -= 200 * (len(choices) + 1) + 50
-    _link_in_order(tree, groups, output.inputs['Bodygroups'])
+        # Materials in a band below the geometry.
+        vmts = [_build_material(tree, material_rows[material], settings.material_dir,
+                                y - 400 - index * 500).outputs['Material']
+                for index, material in enumerate(used)]
+        _link_in_order(tree, vmts, output.inputs['Materials'])
 
-    # Materials in a band below the geometry.
-    vmts = [_build_material(tree, material_rows[material], settings.material_dir,
-                            y - 400 - index * 500).outputs['Material']
-            for index, material in enumerate(used)]
-    _link_in_order(tree, vmts, output.inputs['Materials'])
-
-    if flex.rules:
-        group = _node(tree, 'SourceIOFlexGroupNode', (1200, 300))
-        with _flex_sync_paused(group.node_tree):
-            _build_flex(group.node_tree, flex, objects)
-        # Linked last: the inner graph syncs against the meshes only once.
-        tree.links.new(group.outputs['Flex Rules'], output.inputs['Flex Rules'])
-    apply_output_settings(output, settings)  # last: sets values on the eye nodes too
+        if flex.rules:
+            group = _node(tree, 'SourceIOFlexGroupNode', (1200, 300))
+            # The inner graph's own update skips the flex sync; the model tree's, when the
+            # outer block ends, syncs it against the meshes once.
+            with _flex_sync_paused(group.node_tree), _updates_paused(group.node_tree):
+                _build_flex(group.node_tree, flex, objects)
+            tree.links.new(group.outputs['Flex Rules'], output.inputs['Flex Rules'])
+        apply_output_settings(output, settings)  # last: sets values on the eye nodes too
     return tree
 
 
