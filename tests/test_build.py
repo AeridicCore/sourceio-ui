@@ -8,6 +8,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
+from mathutils import Matrix, Vector
 
 from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, plan_model
 from SourceIO.library.utils import datamodel_v2
@@ -248,17 +249,45 @@ class EyeBuildTest(_EyeScene):
         self.assert_close((diameter, angle, iris), (diameter_bu * SCALE, -3.0, iris_bu * SCALE))
         self.assertAlmostEqual(float(eyes['righteye'][7]), 3.0)
 
-    def test_viewtarget_controllers_attachment_and_eyeposition(self):
+    def test_viewtarget_controllers_and_fallback_attachment(self):
         qc = self.qc()
         first_model = re.search(r'\$model "[^"]+" "[^"]+" \{([^}]*)\}', qc).group(1)
         for name in ('eyes_updown', 'eyes_rightleft'):
-            self.assertEqual(qc.count(f'flexcontroller eyes range -45 45 {name}'), 1, qc)
+            self.assertEqual(qc.count(f'flexcontroller eyes range -90 90 {name}'), 1, qc)
             self.assertIn(name, first_model)
+        # Not placed yet: SourceIO's attachment between the eyes, no $eyeposition
         self.assertEqual(len(re.findall(r'\$attachment "eyes" "DEF-head"', qc)), 1, qc)
+        self.assertNotIn('$eyeposition', qc)
+        self.settings.eye_range = 30
+        self.assertIn('flexcontroller eyes range -30 30 eyes_updown', self.qc())
+
+    def test_placed_eye_position_sets_the_attachment_and_eyeposition(self):
         centres = list(fixtures.EYE_CENTRES.values())
+        target = sum(centres, centres[0] * 0) / 2 + Vector((0, -0.02, 0.01))  # bridge of the nose
+        self.settings.eye_position, self.settings.use_eye_position = target, True
+        qc = self.qc()
+        self.assertEqual(len(re.findall(r'\$attachment "eyes" "DEF-head"', qc)), 1, qc)
         match = re.search(r'\$eyeposition ' + ' '.join([NUMBER] * 3), qc)
         self.assertIsNotNone(match, qc)
-        self.assert_close(match.groups(), (sum(centres, centres[0] * 0) / 2) * SCALE)
+        # Written as (y, -x, z): studiomdl swaps it back onto the point
+        self.assert_close(match.groups(), Vector((target.y, -target.x, target.z)) * SCALE)
+
+    def test_place_then_store_eye_position(self):
+        centres = list(fixtures.EYE_CENTRES.values())
+        between = sum(centres, centres[0] * 0) / 2
+        self.assertEqual(bpy.ops.sio_character.place_eye_position(), {'FINISHED'})
+        empty = self.settings.eye_position_empty
+        name = empty.name
+        bpy.context.view_layer.update()
+        self.assert_close(empty.matrix_world.translation, between)
+        self.assertEqual((empty.parent, empty.parent_bone), (self.s['rig'], 'DEF-head'))
+        empty.matrix_world = Matrix.Translation(between + Vector((0, -0.02, 0.01)))  # the user moves it
+        bpy.context.view_layer.update()
+        self.assertEqual(bpy.ops.sio_character.place_eye_position(), {'FINISHED'})
+        self.assertNotIn(name, bpy.data.objects)
+        self.assertIsNone(self.settings.eye_position_empty)
+        self.assertTrue(self.settings.use_eye_position)
+        self.assert_close(self.settings.eye_position, between + Vector((0, -0.02, 0.01)))
 
     def test_one_eye_has_no_eyeposition(self):
         self.row(self.s['eye_r']).role = 'SKIP'

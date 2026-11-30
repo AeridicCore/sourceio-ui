@@ -17,7 +17,7 @@ from statistics import median
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from .sourceio_api import sourceio_module
 
@@ -335,4 +335,52 @@ class SCB_OT_BakeIris(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (SCB_OT_BakeIris,)
+class SCB_OT_PlaceEyePosition(bpy.types.Operator):
+    """Place the eye position with an empty (usually on the bridge of the nose), then press again
+    to store it: the eyes attachment the viewTarget follows sits there, facing it from between the
+    eyes, and $eyeposition copies it"""
+    bl_idname = 'sio_character.place_eye_position'
+    bl_label = 'Place eye position'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        empty = settings.eye_position_empty
+        if empty is not None:
+            settings.eye_position = _rest_world(empty).translation
+            settings.use_eye_position = True
+            settings.eye_position_empty = None
+            bpy.data.objects.remove(empty, do_unlink=True)
+            self.report({'INFO'}, 'Eye position stored')
+            return {'FINISHED'}
+        eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
+        if not eyes:
+            self.report({'ERROR'}, 'Set the eye meshes to Eye in Models first')
+            return {'CANCELLED'}
+        point = (Vector(settings.eye_position) if settings.use_eye_position
+                 else sum((eye_centre(row.obj) for row in eyes), Vector()) / len(eyes))
+        empty = bpy.data.objects.new('eye position', None)
+        empty.empty_display_type = 'PLAIN_AXES'
+        empty.empty_display_size = max(eyes[0].eye_diameter / 2, 0.001)
+        empty.show_in_front = True
+        context.scene.collection.objects.link(empty)
+        rig, bone = settings.rig, eyes[0].eye_bone
+        if rig is not None and bone in rig.data.bones:
+            # Follows the head; sits at ``point`` while the rig is at rest (bone parents sit at the tail).
+            pose_bone = rig.pose.bones[bone]
+            rest = rig.matrix_world @ pose_bone.bone.matrix_local
+            pose = rig.matrix_world @ pose_bone.matrix
+            empty.parent, empty.parent_type, empty.parent_bone = rig, 'BONE', bone
+            empty.matrix_basis = ((pose @ Matrix.Translation((0, pose_bone.bone.length, 0))).inverted()
+                                  @ pose @ rest.inverted() @ Matrix.Translation(point))
+        else:
+            empty.matrix_basis = Matrix.Translation(point)
+        settings.eye_position_empty = empty
+        for obj in context.view_layer.objects:
+            obj.select_set(obj == empty)
+        context.view_layer.objects.active = empty
+        self.report({'INFO'}, 'Move the empty to the eye position, then press Store eye position')
+        return {'FINISHED'}
+
+
+classes = (SCB_OT_BakeIris, SCB_OT_PlaceEyePosition)

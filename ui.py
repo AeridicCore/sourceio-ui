@@ -435,6 +435,19 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
             layout.label(text='Set the eye meshes to Eye in Models', icon='INFO')
             return
         materials = {row.mat: row for row in settings.materials if row.mat}
+        box = layout.box()
+        box.label(text='Eye position (viewTarget)', icon='EMPTY_AXIS')
+        placing = settings.eye_position_empty is not None
+        box.operator('sio_character.place_eye_position', icon='CHECKMARK' if placing else 'EMPTY_AXIS',
+                     text='Store eye position' if placing
+                     else 'Move eye position' if settings.use_eye_position else 'Place eye position')
+        if placing:
+            box.label(text='Move the empty (e.g. to the bridge of the nose), then Store', icon='INFO')
+        elif not settings.use_eye_position:
+            box.label(text='Not placed: SourceIO puts the attachment between the eyes', icon='ERROR')
+        col = box.column()
+        col.use_property_split = True
+        col.prop(settings, 'eye_range')
         sided = sorted(((eye_side(row.obj, eye_centre(row.obj)), row) for row in eyes),
                        key=lambda item: item[0])
         for side, row in sided:
@@ -527,7 +540,7 @@ class SCB_PT_build(_Panel, bpy.types.Panel):
             layout.label(text='Enable the SourceIO add-on first', icon='ERROR')
             return
         if not sourceio_current():
-            layout.label(text='Update SourceIO (2026-11-28 or newer)', icon='ERROR')
+            layout.label(text='Update SourceIO (needs the eye position patch)', icon='ERROR')
             return
         layout.operator('sio_character.build', icon='NODETREE')
         layout.label(text='Rebuilding replaces the generated node tree', icon='INFO')

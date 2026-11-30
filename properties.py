@@ -180,6 +180,20 @@ class SCB_Settings(bpy.types.PropertyGroup):
     material_index: IntProperty()
     bodygroups: CollectionProperty(type=SCB_Bodygroup)
     bodygroup_index: IntProperty()
+    use_eye_position: BoolProperty(
+        name='Eye position placed',
+        description='The eye position was placed: the eyes attachment sits there, facing it from '
+                    'between the eyes, and $eyeposition copies it')
+    eye_position: FloatVectorProperty(
+        name='Eye position', size=3, subtype='TRANSLATION',
+        description='Where the eyes attachment the viewTarget follows sits (usually the bridge '
+                    'of the nose), in world space with the rig at rest')
+    eye_position_empty: PointerProperty(
+        name='Eye position empty', type=bpy.types.Object,
+        description='Empty being placed; Store eye position keeps where it is and deletes it')
+    eye_range: FloatProperty(name='Eye range', default=90.0, min=1.0, max=180.0,
+                             description='How far eyes_updown and eyes_rightleft turn the '
+                                         'eyes, ± degrees')
 
 
 classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_Settings)

@@ -32,12 +32,13 @@ def sourceio_available() -> bool:
 def sourceio_current() -> bool:
     """The installed SourceIO has the eye support Build relies on.
 
-    Feature probe for SourceIO 86b0440 / 9b9a0ac (``eye_flex_controllers``: the
-    Eyeball node's iris size, the eye controllers and the eyes attachment); it
-    also has the muted-shape-key support of 44e2cf0.
+    Feature probe for the eye position patch on SourceIO 86b0440 (``ModelRecipe.eye_range``: the
+    eye range, the eyes attachment facing the eye position, $eyeposition landing on it), which
+    also has 9b9a0ac's eyeballs and eye controllers and 44e2cf0's muted shape keys.
     """
     module = sourceio_module('source1.model_export.prop_qc')
-    return module is not None and hasattr(module, 'eye_flex_controllers')
+    recipe = getattr(module, 'ModelRecipe', None)
+    return 'eye_range' in getattr(recipe, '__dataclass_fields__', {})
 
 
 def flex_controller_count(settings, plan) -> int:
@@ -229,7 +230,7 @@ def _build_flex(inner, plan, objects):
 
 
 def apply_output_settings(output, settings):
-    """Copy paths, scale and compiler settings onto the model output node, and
+    """Copy paths, scale, compiler and eye settings onto the model output node, and
     the Eyes panel's iris size and the scale-dependent EyeRefract radius onto
     the eye nodes, so edits made after Build reach the export (Run calls this)."""
     output.model_path = settings.model_path
@@ -239,6 +240,10 @@ def apply_output_settings(output, settings):
     output.compiler_backend = settings.compiler
     output.compiler_command = settings.compiler_command
     output.bst_engine_root = settings.bst_engine_root
+    # Unplaced: SourceIO puts the eyes attachment between the eyes and warns.
+    output.use_eye_position = settings.use_eye_position
+    output.eye_position = settings.eye_position
+    output.eye_range = settings.eye_range
     eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
     for node in output.id_data.nodes:
         eyeball = node.bl_idname == 'SourceIOEyeballNode'
@@ -310,10 +315,6 @@ def build_tree(scene):
     if settings.bone_table is not None:
         renames = _node(tree, 'SourceIOBoneRenameNode', (1200, -500), table=settings.bone_table)
         tree.links.new(renames.outputs['Bone names'], output.inputs['Bone names'])
-    if len(eyes) == 2:
-        # SourceIO adds the "eyes" attachment and the eye flex controllers itself.
-        output.use_eye_position = True
-        output.eye_position = (eyes[0][2] + eyes[1][2]) / 2
 
     def geometry(row, y):
         node = _node(tree, 'SourceIOPropGeometryNode', (0, y), obj=objects[row.key],

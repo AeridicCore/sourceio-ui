@@ -13,8 +13,9 @@ do the rest.
 ## Requirements
 
 - Blender 5.2 or newer.
-- SourceIO with eye support (commit `86b0440`, 2026-11-28, or newer),
-  installed and enabled. The Build panel says so if it is too old.
+- SourceIO `86b0440` with the eye position patch (`sourceio_eye_position.diff`,
+  sent to REDxEYE), installed and enabled. The Build panel says so if it is
+  missing.
 
 ## Install
 
@@ -97,9 +98,14 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
      the width the iris picture covers, *Iris angle* how far the iris turns
      outward (the same value for both eyes; Build gives the left eye the QC's
      negative sign).
-   - SFM viewTarget: SourceIO adds the `eyes_updown` / `eyes_rightleft` flex
-     controllers (range ±45) and the `"eyes"` attachment between the eyes;
-     with both eyes, Build also sets `$eyeposition` halfway between them.
+   - SFM viewTarget: **Place eye position** spawns an empty between the eyes
+     (parented to the head); move it where the viewTarget attachment belongs,
+     usually the bridge of the nose, then **Store eye position** keeps the
+     point and deletes the empty. The `"eyes"` attachment sits there, facing
+     it from between the eyes, and `$eyeposition` copies it. Not placed:
+     SourceIO puts the attachment between the eyes, facing forward, and warns.
+     *Eye range* sets the `eyes_updown` / `eyes_rightleft` controllers'
+     range (±90 by default).
    - Model scale is applied by SourceIO; never add `$scale` yourself.
 5. **Flexes**: how many sliders and flex controllers the model will have.
    Muting a shape key is how you leave a flex out: a name muted on any mesh
@@ -133,7 +139,6 @@ the nodes.
 
 ## Not done yet
 
-- Changing the eye controllers' range (SourceIO fixes it at ±45).
 - `eyelid` flexes, `$proceduralbones`, jigglebones, other attachments,
   hitboxes, skins and LODs. Add them in the node tree with SourceIO's own
   nodes after building (they are replaced on the next Build).

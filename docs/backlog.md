@@ -2,23 +2,25 @@
 
 ## viewTarget: check in SFM (owner)
 
-**Status:** add-on side done (0.6.0) with SourceIO `86b0440` (2026-11-28).
-SourceIO declares `eyes_updown` / `eyes_rightleft` in the first `$model`
-and adds the `"eyes"` attachment itself; the add-on only builds the eyeballs
-and `$eyeposition`.
+**Status:** 0.11.0 with SourceIO `86b0440` plus the eye position patch
+(`../sourceio_eye_position.diff`, branch `eye-position` in the SourceIO clone,
+for REDxEYE). The owner places the eye position with an empty (bridge of the
+nose); the `"eyes"` attachment sits there facing it from between the eyes,
+`$eyeposition` copies it, and the eye range is a setting (add-on default ±90).
 
-**Verified 2026-11-30** on a compiled copy of Loona (built-in compiler), read
-back from the `.mdl`:
+**$eyeposition finding (2026-12-01):** in compiled models (studiomdl and
+pylib) the meshes, bones, eyeballs and attachments keep the frame they are
+given in (Loona faces −Y), but `$eyeposition` is stored as (−y, x, z) of the
+QC values. Upstream SourceIO wrote the point unchanged, so it landed 90° off
+(beside the head). The patch writes (y, −x, z).
 
-- `eyes_updown`, `eyes_rightleft`: category `eyes`, range −45…45.
-- `eyes` attachment on `DEF-head`, halfway between the eyes, X forward
-  (Blender −Y), Z up.
+**Verified 2026-12-01** on a compiled copy of Loona (built-in compiler), read
+back from the `.mdl`, eye position 3.5 units ahead of and 0.4 above the eyes:
+
+- `eyes` attachment on `DEF-head` at the eye position, X from between the
+  eyes toward it, Z near up.
+- Header eye position equals the eye position, in the eyeballs' frame.
+- `eyes_updown`, `eyes_rightleft`: category `eyes`, range −90…90.
 - Eyeball centres, forward axis and iris value match the scene.
-- The eye controllers count toward the 128 limit: this run had 130 in the
-  `.mdl` for 128 planned shape-key controllers, so the Flexes panel (and the
-  smoke test's muting) now count them.
 
-**Range:** the owner asked for ±180; SourceIO fixes it at ±45 with no graph
-input (`prop_qc.py` QC line, `direct_build.py`). Changing it needs SourceIO.
-
-**Left:** owner checks viewTarget in SFM.
+**Left:** owner checks viewTarget in SFM; REDxEYE reviews the patch.
