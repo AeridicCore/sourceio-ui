@@ -230,6 +230,25 @@ class ScanTest(unittest.TestCase):
         edit(action='UP')  # already first
         self.assertEqual(self.groups(), [('shirt', ['ReVAmped_head_x', 'shirt'])])
 
+    def test_deleting_an_earlier_group_keeps_the_selection(self):
+        body, head, eye = (self.row(self.s[key]) for key in ('body', 'head', 'eye'))
+        body.role = head.role = eye.role = 'BODYGROUP'  # shirt, body_x, head_x, eye.l
+        self.settings.bodygroup_index = 2  # head_x
+        body.bodygroup = 'G0'  # body_x empties and goes
+        self.assertEqual(self.settings.bodygroups[self.settings.bodygroup_index].name, 'head_x')
+
+    def test_scan_groups_existing_rows_before_new_meshes(self):
+        self.settings.bodygroups.clear()  # a 0.4.0 file
+        fixtures.add_mesh('ReVAmped_aaa', self.s['rig'])
+        scan_scene(self.scene)
+        self.assertEqual([g.name for g in self.settings.bodygroups], ['shirt', 'aaa'])
+
+    def test_empty_name_still_gets_a_bodygroup(self):
+        head = self.row(self.s['head'])
+        head.entry_name = ''
+        head.role = 'BODYGROUP'
+        self.assertEqual(self.groups(), [('shirt', ['shirt']), ('head_x', ['ReVAmped_head_x'])])
+
 
 class EyeScanTest(unittest.TestCase):
     def setUp(self):

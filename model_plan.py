@@ -55,7 +55,7 @@ def resolve_parts(rows: Sequence[MeshRow],
             bodygroups.append((name, choices, blank))
     loose = [key for key in switchable if key not in owner]
     if loose:
-        raise PlanError(f'{", ".join(loose)}: add to a bodygroup in the Bodygroups panel')
+        raise PlanError(f'{", ".join(loose)}: pick its bodygroup in the Meshes list, or Scan again')
 
     # QC names: one per $model / eye row and one per written bodygroup.
     qc_names = ([row.name for row in exported if row.role != 'BODYGROUP']

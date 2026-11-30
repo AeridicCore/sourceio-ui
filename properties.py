@@ -8,7 +8,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        PointerProperty, StringProperty)
 
 from .eyes import eye_bone, eye_centre, eye_diameter, iris_coverage
-from .scan import join_bodygroup, leave_bodygroup, trace_base
+from .scan import bodygroup_name, join_bodygroup, leave_bodygroup, trace_base
 
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
@@ -79,10 +79,10 @@ def _set_bodygroup(row, number):
     new = number >= len(settings.bodygroups)
     deleted = leave_bodygroup(settings, row.obj)
     if new:
-        names = {g.name for g in settings.bodygroups}
+        base, names = bodygroup_name(row), {g.name for g in settings.bodygroups}
         group = settings.bodygroups.add()
-        group.name = next(name for name in chain([row.entry_name], (
-            f'{row.entry_name}_{i}' for i in count(1))) if name not in names)
+        group.name = next(name for name in chain([base], (f'{base}_{i}' for i in count(1)))
+                          if name not in names)
     else:
         group = settings.bodygroups[number - (deleted is not None and deleted < number)]
     join_bodygroup(settings, row, group)
@@ -96,7 +96,7 @@ def _role_changed(row, _context):
     settings = row.id_data.sio_character
     if row.obj is not None:
         grouped = _group_index(settings, row.obj) is not None
-        if row.role == 'BODYGROUP' and not grouped and row.entry_name:
+        if row.role == 'BODYGROUP' and not grouped:
             join_bodygroup(settings, row)
         elif row.role != 'BODYGROUP' and grouped:
             leave_bodygroup(settings, row.obj)
@@ -136,7 +136,7 @@ class SCB_MeshRow(bpy.types.PropertyGroup):
                                  "mesh's starting bodygroup name")
     bodygroup: EnumProperty(
         name='Bodygroup', items=_bodygroup_choices, get=_get_bodygroup, set=_set_bodygroup,
-        description='The bodygroup this mesh is a choice of')
+        options=set(), description='The bodygroup this mesh is a choice of')
     eye_bone: StringProperty(name='Bone', description='Bone the eyeball turns with, usually the head')
     eye_diameter: FloatProperty(name='Diameter', min=0.0, precision=4, subtype='DISTANCE',
                                 description='Eyeball diameter in Blender units')
