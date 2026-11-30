@@ -9,7 +9,7 @@ from bpy_extras.io_utils import ImportHelper
 
 from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_controller_count,
                     sourceio_available, sourceio_current)
-from .eyes import centred_pupil_angle, eye_centre, eye_side
+from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
 from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
                    split_into_own_bodygroup, unique_bodygroup_name)
@@ -423,18 +423,28 @@ class SCB_PT_materials(_Panel, bpy.types.Panel):
                            'first image is exported', icon='ERROR')
 
 
+def _eye_rows(settings):
+    """``(side, row, material row)`` of the Eye rows, left eye first."""
+    materials = {row.mat: row for row in settings.materials if row.mat}
+    eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
+    sided = sorted(((eye_side(row.obj, eye_centre(row.obj)), row) for row in eyes), key=lambda item: item[0])
+    return [(side, row, materials.get(next((slot.material for slot in row.obj.material_slots if slot.material),
+                                            None)))
+            for side, row in sided]
+
+
 class SCB_PT_eyes(_Panel, bpy.types.Panel):
-    """Eyeballs: bone, size and iris texture."""
+    """Eyes: the viewTarget eye position and the settings shared by both eyes, then each eye's
+    iris texture."""
     bl_label = 'Eyes'
 
     def draw(self, context):
         settings = context.scene.sio_character
         layout = self.layout
-        eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
+        eyes = _eye_rows(settings)
         if not eyes:
             layout.label(text='Set the eye meshes to Eye in Models', icon='INFO')
             return
-        materials = {row.mat: row for row in settings.materials if row.mat}
         box = layout.box()
         box.label(text='Eye position (viewTarget)', icon='EMPTY_AXIS')
         placing = settings.eye_position_empty is not None
@@ -443,53 +453,69 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
                      else 'Move eye position' if settings.use_eye_position else 'Place eye position')
         if placing:
             box.label(text='Move the empty (e.g. to the bridge of the nose), then Store', icon='INFO')
-        elif not settings.use_eye_position:
+        elif settings.use_eye_position:
+            x, y, z = settings.eye_position
+            box.label(text=f'Stored at x {x:.4f}, y {y:.4f}, z {z:.4f}', icon='INFO')
+        else:
             box.label(text='Not placed: SourceIO puts the attachment between the eyes', icon='ERROR')
         col = box.column()
         col.use_property_split = True
         col.prop(settings, 'eye_range')
         col.prop(settings, 'pupil_angle')
-        if settings.rig is not None and eyes[0].eye_bone in settings.rig.data.bones \
-                and eyes[0].eye_diameter > 0:
-            centred = centred_pupil_angle(eyes[0], settings.rig)
-            col.label(text=f'Centred under the visible eye: {centred:.1f}°', icon='INFO')
-        sided = sorted(((eye_side(row.obj, eye_centre(row.obj)), row) for row in eyes),
-                       key=lambda item: item[0])
-        for side, row in sided:
+        col.label(text=f'Centred under the visible eye: {eyes_centred_pupil_angle(settings):.1f}°', icon='INFO')
+        col.prop(settings, 'eyes_iris_angle')
+        col.prop(settings, 'eyes_diameter')
+        col.prop(settings, 'iris_scale')
+        widths = sorted({round(row.iris_size * settings.iris_scale / 100, 5) for _, row, _ in eyes})
+        units = context.scene.unit_settings
+        col.label(text='Iris width: ' + ' / '.join(
+            bpy.utils.units.to_string(units.system, 'LENGTH', width * units.scale_length, precision=4)
+            for width in widths), icon='INFO')
+        for side, row, material_row in eyes:
             box = layout.box()
-            box.label(text=f'{"Left" if side == "lefteye" else "Right"} eye: {row.obj.name}',
-                      icon='HIDE_OFF')
+            box.label(text=f'{"Left" if side == "lefteye" else "Right"} eye: {row.obj.name}', icon='HIDE_OFF')
+            if material_row is None:
+                box.label(text='Press Scan scene', icon='ERROR')
+                continue
             col = box.column()
             col.use_property_split = True
-            if settings.rig is not None:
-                col.prop_search(row, 'eye_bone', settings.rig.data, 'bones')
-            else:
-                col.prop(row, 'eye_bone')
-            col.prop(row, 'eye_diameter')
-            col.prop(row, 'iris_angle')
-            material = next((slot.material for slot in row.obj.material_slots if slot.material),
-                            None)
-            material_row = materials.get(material)
-            if material_row is None:
-                col.label(text='Press Scan scene', icon='ERROR')
-                continue
             split = col.split(factor=0.4)
             label = split.row()
             label.alignment = 'RIGHT'
             label.label(text='Shader')
             draw_eye_shader(split, material_row)
             col.prop(material_row, 'iris_image')
-            col.operator('sio_character.bake_iris',
-                         icon='RENDER_STILL').object_name = row.obj.name
-            col.prop(row, 'iris_size')
-            if material_row.shader == 'EYES':  # EyeRefract has no eyeball base texture
+            col.operator('sio_character.bake_iris', icon='RENDER_STILL').object_name = row.obj.name
+            if material_row.iris_image is None:
+                col.label(text='No iris texture: pick one or bake it', icon='ERROR')
+
+
+class SCB_PT_eyes_advanced(_Panel, bpy.types.Panel):
+    """Per-eye settings that are measured or found by Scan and rarely need changing."""
+    bl_label = 'Advanced'
+    bl_parent_id = 'SCB_PT_eyes'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_eye_rows(context.scene.sio_character))
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        for side, row, material_row in _eye_rows(settings):
+            col = layout.column()
+            col.use_property_split = True
+            col.label(text=f'{"Left" if side == "lefteye" else "Right"} eye: {row.obj.name}')
+            if settings.rig is not None:
+                col.prop_search(row, 'eye_bone', settings.rig.data, 'bones')
+            else:
+                col.prop(row, 'eye_bone')
+            if material_row is not None and material_row.shader == 'EYES':  # EyeRefract has none
                 col.prop(material_row, 'base_image', text='Eyeball texture')
                 if material_row.base_image is None:
                     col.prop(material_row, 'base_color', text='Eyeball colour')
-            if material_row.iris_image is None:
-                col.label(text='No iris texture: pick one or bake it', icon='ERROR')
-            box.label(text='Centre: median of the selected vertices (before modifiers)',
-                      icon='INFO')
+        layout.label(text='Eye centres: median of the selected vertices (before modifiers)', icon='INFO')
 
 
 class SCB_PT_flexes(_Panel, bpy.types.Panel):
@@ -632,5 +658,5 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
 
 classes = (SCB_UL_meshes, SCB_UL_materials, SCB_UL_bodygroups, SCB_UL_choices,
            SCB_OT_BodygroupEdit, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_OT_ImportQci,
-           SCB_PT_meshes, SCB_PT_bodygroups, SCB_PT_materials, SCB_PT_eyes, SCB_PT_flexes,
-           SCB_PT_build, SCB_OT_OpenTree, SCB_OT_RunSourceIO)
+           SCB_PT_meshes, SCB_PT_bodygroups, SCB_PT_materials, SCB_PT_eyes, SCB_PT_eyes_advanced,
+           SCB_PT_flexes, SCB_PT_build, SCB_OT_OpenTree, SCB_OT_RunSourceIO)

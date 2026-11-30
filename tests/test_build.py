@@ -15,7 +15,7 @@ from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, p
 from SourceIO.library.utils import datamodel_v2
 from sourceio_character_builder.build import (OUTPUT_NODE_NAME, apply_output_settings,
                                               build_tree, flex_controller_count, linear_to_srgb)
-from sourceio_character_builder.eyes import centred_pupil_angle
+from sourceio_character_builder.eyes import centred_pupil_angle, eyes_centred_pupil_angle
 from sourceio_character_builder.flex_plan import PlanError, plan_flex
 from sourceio_character_builder.model_plan import vmt_path
 from sourceio_character_builder.scan import mesh_shapes, scan_scene
@@ -271,6 +271,46 @@ class EyeBuildTest(_EyeScene):
         self.assertAlmostEqual(centred_pupil_angle(self.row(self.s['eye_r']), self.s['rig']), -want, places=2)
         self.s['eye_l'].modifiers.remove(self.s['eye_l'].modifiers['Shift'])
         self.assertAlmostEqual(centred_pupil_angle(self.row(self.s['eye_l']), self.s['rig']), 0.0, places=2)
+
+    def symmetric_lattice(self, push):
+        """Replace the fixture's Shift with one moving each visible eye ``push`` outward."""
+        for key, sign in (('eye_l', 1), ('eye_r', -1)):
+            obj = self.s[key]
+            obj.modifiers.remove(obj.modifiers['Shift'])
+            shift = obj.modifiers.new('push', 'DISPLACE')
+            shift.direction, shift.mid_level, shift.strength = 'X', 0.0, sign * push
+        bpy.context.view_layer.update()
+
+    def test_first_store_sets_pupil_angle_to_the_centred_angle(self):
+        self.symmetric_lattice(0.004)
+        centred = math.degrees(math.atan(0.004 / fixtures.EYE_RADIUS))
+        self.assertAlmostEqual(eyes_centred_pupil_angle(self.settings), centred, places=2)
+        bpy.ops.sio_character.place_eye_position()
+        bpy.ops.sio_character.place_eye_position()  # store
+        self.assertAlmostEqual(self.settings.pupil_angle, centred, places=2)
+        self.settings.pupil_angle = 5.0  # the user's own value stays from then on
+        bpy.ops.sio_character.place_eye_position()
+        bpy.ops.sio_character.place_eye_position()
+        self.assertEqual(self.settings.pupil_angle, 5.0)
+
+    def test_one_iris_angle_and_diameter_for_both_eyes(self):
+        self.settings.eyes_iris_angle = 4.0
+        self.settings.eyes_diameter = 0.03
+        for key in ('eye_l', 'eye_r'):
+            self.assertEqual((self.row(self.s[key]).iris_angle, round(self.row(self.s[key]).eye_diameter, 6)),
+                             (4.0, 0.03))
+        self.assertEqual((self.settings.eyes_iris_angle, round(self.settings.eyes_diameter, 6)), (4.0, 0.03))
+
+    def test_iris_size_percentage_scales_the_measured_size(self):
+        self.settings.iris_scale = 150.0
+        tree = build_tree(self.scene)
+        measured = self.row(self.s['eye_l']).iris_size
+        eyes = {m[0]: m for m in EYEBALL.findall(plan_model(tree.nodes[OUTPUT_NODE_NAME]).qc_text)}
+        self.assertAlmostEqual(float(eyes['lefteye'][8]), 1.5 * measured * SCALE, places=3)
+        self.settings.iris_scale = 50.0  # changed after Build: Run applies it
+        apply_output_settings(tree.nodes[OUTPUT_NODE_NAME], self.settings)
+        eyes = {m[0]: m for m in EYEBALL.findall(plan_model(tree.nodes[OUTPUT_NODE_NAME]).qc_text)}
+        self.assertAlmostEqual(float(eyes['lefteye'][8]), 0.5 * measured * SCALE, places=3)
 
     def test_viewtarget_controllers_and_fallback_attachment(self):
         qc = self.qc()

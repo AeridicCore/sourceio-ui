@@ -88,20 +88,24 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
      texture has no transparent area. It saves the file first, uses CPU
      Cycles in a temporary scene and doesn't change your mesh or material.
      It takes the colour from the material's Principled BSDF Base Color.
-   - *Eyeball colour/texture* (Eyes only): the rest of the eye, white by
-     default. EyeRefract has no base texture; its `$eyeballradius` is set
-     from the eye's diameter.
-   - The eye's centre is the median of its **selected vertices**, read before
-     modifiers (a lattice doesn't move it): select the eyeball's vertices in
-     Edit Mode and Build again to move it. *Bone* is the eye bone's parent
-     (usually the head), *Diameter* is measured from the mesh, *Iris size* is
-     the width the iris picture covers, *Iris angle* how far the iris turns
-     outward (the same value for both eyes; Build gives the left eye the QC's
-     negative sign).
+   - *Eyeball colour/texture* (Eyes only, under **Advanced**): the rest of
+     the eye, white by default. EyeRefract has no base texture; its
+     `$eyeballradius` is set from the eye's diameter.
+   - Shared by both eyes, in the Eye position box: *Iris angle* (how far the
+     irises turn outward; Build gives the left eye the QC's negative sign),
+     *Diameter* (measured from the mesh) and *Iris size*, a percentage of the
+     measured or baked iris width (100%), which only sets how big the iris
+     texture is drawn; the width it gives is listed below it.
+   - **Advanced** (collapsed): each eye's *Bone* (the eye bone's parent,
+     usually the head) and eyeball texture. The eye's centre is the median of
+     its **selected vertices**, read before modifiers: select the eyeball's
+     vertices in Edit Mode and Build again to move it.
    - SFM viewTarget: **Place eye position** spawns an empty between the eyes
      (parented to the head); move it where the viewTarget attachment belongs,
      usually the bridge of the nose, then **Store eye position** keeps the
-     point and deletes the empty. The `"eyes"` attachment sits there, facing
+     point (listed in the box) and deletes the empty. The first Store also
+     sets *Pupil Angle* to the centred value below it.
+     The `"eyes"` attachment sits there, facing
      it from between the eyes, and `$eyeposition` copies it. Each eye also
      gets one, `"lefteye"` and `"righteye"`: the same rotation, at its own
      eye's side and height, the same distance ahead. Not placed: SourceIO

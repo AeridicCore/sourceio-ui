@@ -258,7 +258,7 @@ def apply_output_settings(output, settings):
             continue
         if eyeball:
             if node.diameter > 0:
-                node.iris_size = row.iris_size / node.diameter
+                node.iris_size = row.iris_size * settings.iris_scale / 100 / node.diameter
         else:
             node.eyeball_radius = row.eye_diameter * settings.model_scale / 2
 
@@ -344,7 +344,7 @@ def build_tree(scene):
         eyeball = _node(tree, 'SourceIOEyeballNode', (0, y - 150), eyeball_name=side,
                         bone=row.eye_bone, position=origin, diameter=row.eye_diameter,
                         z_angle=-row.iris_angle if side == 'lefteye' else row.iris_angle,
-                        iris_size=row.iris_size / row.eye_diameter)
+                        iris_size=row.iris_size * settings.iris_scale / 100 / row.eye_diameter)
         eyeball.armature, eyeball.material = settings.rig, material
         tree.links.new(eyeball.outputs['Eyeball'], entry.inputs['Eyeballs'])
         entries.append(entry.outputs['Model'])

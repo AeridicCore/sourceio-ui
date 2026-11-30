@@ -85,6 +85,15 @@ def centred_pupil_angle(row, rig) -> float:
     return degrees(atan(((low + high) / 2 - centre).dot(axis) / (row.eye_diameter / 2)))
 
 
+def eyes_centred_pupil_angle(settings) -> float:
+    """``centred_pupil_angle`` averaged over the Eye rows that can be measured (0 without)."""
+    rig = settings.rig
+    angles = [centred_pupil_angle(row, rig) for row in settings.meshes
+              if row.obj is not None and row.role == 'EYE' and row.eye_diameter > 0
+              and rig is not None and row.eye_bone in rig.data.bones]
+    return sum(angles) / len(angles) if angles else 0.0
+
+
 def eye_diameter(obj, centre) -> float:
     """Twice the median distance of the original vertices from ``centre``."""
     world = _rest_world(obj)
@@ -380,6 +389,8 @@ class SCB_OT_PlaceEyePosition(bpy.types.Operator):
         settings = context.scene.sio_character
         empty = settings.eye_position_empty
         if empty is not None:
+            if not settings.use_eye_position:  # first placement: pupils centred on the visible eye
+                settings.pupil_angle = eyes_centred_pupil_angle(settings)
             settings.eye_position = _rest_world(empty).translation
             settings.use_eye_position = True
             settings.eye_position_empty = None

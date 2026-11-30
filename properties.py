@@ -48,6 +48,22 @@ def _group_index(settings, obj):
                  if any(c.obj == obj for c in g.choices)), None)
 
 
+def _eye_rows(settings):
+    return [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
+
+
+def _both_eyes(name):
+    """Getter and setter of a settings value kept on every Eye row (one field, both eyes)."""
+    def get(settings):
+        rows = _eye_rows(settings)
+        return getattr(rows[0], name) if rows else 0.0
+
+    def set_(settings, value):
+        for row in _eye_rows(settings):
+            setattr(row, name, value)
+    return {'get': get, 'set': set_}
+
+
 def _role_changed(row, _context):
     """A row becomes $bodygroup: it joins the bodygroup named after it; it stops
     being one: it leaves its bodygroup. A row that becomes an Eye: its
@@ -199,6 +215,15 @@ class SCB_Settings(bpy.types.PropertyGroup):
         description='Degrees a pupil looking straight ahead moves toward the outer corners '
                     '(negative: toward the nose), by moving the exported eyeball centres sideways; '
                     'evens out how far the pupils reach when a lattice shapes the eyes')
+    eyes_iris_angle: FloatProperty(
+        name='Iris angle', soft_min=-10.0, soft_max=10.0, options=set(), **_both_eyes('iris_angle'),
+        description='Degrees both irises are turned outward from straight ahead (Valve uses 2-4)')
+    eyes_diameter: FloatProperty(
+        name='Diameter', min=0.0, precision=4, subtype='DISTANCE', options=set(),
+        **_both_eyes('eye_diameter'), description='Eyeball diameter of both eyes, in Blender units')
+    iris_scale: FloatProperty(
+        name='Iris size', default=100.0, min=1.0, soft_max=200.0, subtype='PERCENTAGE',
+        description='Size of the iris texture on the eyes; 100%: the measured or baked size')
 
 
 classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_Settings)
