@@ -15,10 +15,12 @@ QC values. Upstream SourceIO wrote the point unchanged, so it landed 90° off
 (beside the head). The patch writes (y, −x, z).
 
 **Verified 2026-12-01** on a compiled copy of Loona (built-in compiler), read
-back from the `.mdl`, eye position 3.5 units ahead of and 0.4 above the eyes:
+back from the `.mdl`, eye position level with the eyes, 3.5 units ahead:
 
-- `eyes` attachment on `DEF-head` at the eye position, X from between the
-  eyes toward it, Z near up.
+- `eyes`, `lefteye`, `righteye` attachments on `DEF-head`: `eyes` at the eye
+  position, each eye's at its side and height with the same offset ahead,
+  all X forward, Z up. QC text `rotate -90.54 -90 0` (DEF-head is tilted
+  0.54°; the old text `-89.46 90 180` was the same rotation).
 - Header eye position equals the eye position, in the eyeballs' frame.
 - `eyes_updown`, `eyes_rightleft`: category `eyes`, range −90…90.
 - Eyeball centres, forward axis and iris value match the scene.

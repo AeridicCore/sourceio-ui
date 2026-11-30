@@ -102,8 +102,12 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
      (parented to the head); move it where the viewTarget attachment belongs,
      usually the bridge of the nose, then **Store eye position** keeps the
      point and deletes the empty. The `"eyes"` attachment sits there, facing
-     it from between the eyes, and `$eyeposition` copies it. Not placed:
-     SourceIO puts the attachment between the eyes, facing forward, and warns.
+     it from between the eyes, and `$eyeposition` copies it. Each eye also
+     gets one, `"lefteye"` and `"righteye"`: the same rotation, at its own
+     eye's side and height, the same distance ahead. Not placed: SourceIO
+     puts the attachments between and at the eyes, facing forward, and warns.
+     Rotations are written the way QC authors write them (`rotate -90 -90 0`
+     on an upright head bone; a tilted bone shows its tilt in the first value).
      *Eye range* sets the `eyes_updown` / `eyes_rightleft` controllers'
      range (±90 by default).
    - Model scale is applied by SourceIO; never add `$scale` yourself.

@@ -266,7 +266,8 @@ class EyeBuildTest(_EyeScene):
         target = sum(centres, centres[0] * 0) / 2 + Vector((0, -0.02, 0.01))  # bridge of the nose
         self.settings.eye_position, self.settings.use_eye_position = target, True
         qc = self.qc()
-        self.assertEqual(len(re.findall(r'\$attachment "eyes" "DEF-head"', qc)), 1, qc)
+        for name in ('eyes', 'lefteye', 'righteye'):  # both eyes, and each eye
+            self.assertEqual(len(re.findall(rf'\$attachment "{name}" "DEF-head"', qc)), 1, qc)
         match = re.search(r'\$eyeposition ' + ' '.join([NUMBER] * 3), qc)
         self.assertIsNotNone(match, qc)
         # Written as (y, -x, z): studiomdl swaps it back onto the point

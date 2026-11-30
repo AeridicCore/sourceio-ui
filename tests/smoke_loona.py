@@ -81,10 +81,10 @@ for name in ('Eye.L', 'Eye.R'):
     print(f'SMOKE eye {name}: bone {rows[name].eye_bone}, diameter {rows[name].eye_diameter:.4f}, '
           f'iris size {rows[name].iris_size:.4f}, bake {time.perf_counter() - start:.1f} s '
           f'-> {image.filepath_raw}')
-# The eye position a user would place on the bridge of the nose: 3.5 units ahead of and 0.4 above
-# the eyes (the owner's loona.qc has its eyes attachment 3.5 units ahead).
+# The eye position level with the eyes and 3.5 units ahead, like the owner's placed one (their
+# loona.qc has its eyes attachment 3.5 units ahead too).
 between = (centres['Eye.L'] + centres['Eye.R']) / 2
-settings.eye_position = between + Vector((0, -3.5, 0.4)) / settings.model_scale
+settings.eye_position = between + Vector((0, -3.5, 0)) / settings.model_scale
 settings.use_eye_position = True
 
 flex = plan_flex(mesh_shapes(settings.meshes))
@@ -141,15 +141,22 @@ for eye in eyeballs:
           f'(want {tuple(round(c, 3) for c in want)}), forward {tuple(round(c, 3) for c in got_forward)} '
           f'(want (0, -1, 0)), iris value {1 / eye.iris_scale:.3f} '
           f'(want {rows[blender_name].iris_size * scale:.3f}), radius {eye.radius:.3f}')
-attachment = next(a for a in mdl.attachments if a.name == 'eyes')
-local = Matrix([list(attachment.matrix[i * 4:i * 4 + 4]) for i in range(3)] + [[0, 0, 0, 1]])
-world = bone_to_pose(mdl.bones[attachment.parent_bone]) @ local
 target = Vector(settings.eye_position) * scale
 aim = (target - between * scale).normalized()
-print(f'SMOKE mdl eyes attachment: bone {mdl.bones[attachment.parent_bone].name}, '
-      f'pos {tuple(round(c, 3) for c in world.translation)} (want {tuple(round(c, 3) for c in target)}), '
-      f'X {tuple(round(c, 3) for c in world.col[0][:3])} (want {tuple(round(c, 3) for c in aim)}), '
-      f'Z {tuple(round(c, 3) for c in world.col[2][:3])} (want about (0, 0, 1))')
+offset = target - between * scale
+wanted = {'eyes': target, 'lefteye': centres['Eye.L'] * scale + offset,
+          'righteye': centres['Eye.R'] * scale + offset}
+for line in plan.qc_text.splitlines():
+    if line.startswith('$attachment'):
+        print('SMOKE qc', line)
+for name, want in wanted.items():
+    attachment = next(a for a in mdl.attachments if a.name == name)
+    local = Matrix([list(attachment.matrix[i * 4:i * 4 + 4]) for i in range(3)] + [[0, 0, 0, 1]])
+    world = bone_to_pose(mdl.bones[attachment.parent_bone]) @ local
+    print(f'SMOKE mdl {name} attachment: bone {mdl.bones[attachment.parent_bone].name}, '
+          f'pos {tuple(round(c, 3) for c in world.translation)} (want {tuple(round(c, 3) for c in want)}), '
+          f'X {tuple(round(c, 3) for c in world.col[0][:3])} (want {tuple(round(c, 3) for c in aim)}), '
+          f'Z {tuple(round(c, 3) for c in world.col[2][:3])} (want about (0, 0, 1))')
 print(f'SMOKE mdl $eyeposition {tuple(round(c, 3) for c in mdl.header.eye_position)} '
       f'(want {tuple(round(c, 3) for c in target)}, the same frame as the eyeballs)')
 for controller in mdl.flex_controllers:
