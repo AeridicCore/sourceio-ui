@@ -47,7 +47,8 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    shows its bodygroup in the third column.
 
    **Bodygroups** (inside Models) works like Blender's bone collections:
-   pick a bodygroup in the list (double-click renames it), select meshes in
+   pick a bodygroup in the list (double-click renames it; the arrows beside
+   it set the order of SFM's bodygroup list), select meshes in
    the viewport or Outliner, then **Assign** moves the selected `$bodygroup`
    meshes to it (last, in Models-list order; other selected meshes are
    skipped). Hidden meshes (common for alternatives) can't be selected in the

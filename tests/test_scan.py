@@ -292,10 +292,22 @@ class ScanTest(unittest.TestCase):
         self.edit('UP')  # already first
         self.assertEqual(self.groups(), [('shirt', ['ReVAmped_head_x', 'shirt'])])
 
+    def test_reorder_bodygroups(self):
+        self.row(self.s['body']).role = self.row(self.s['head']).role = 'BODYGROUP'
+        self.settings.bodygroup_index = 2  # shirt, body_x, head_x
+        self.edit('GROUP_DOWN')  # already last: nothing moves
+        self.edit('GROUP_UP')
+        self.assertEqual([g.name for g in self.settings.bodygroups], ['shirt', 'head_x', 'body_x'])
+        self.assertEqual(self.active(), 'head_x')  # the selection follows the moved bodygroup
+        self.edit('GROUP_UP')
+        self.edit('GROUP_UP')  # already first
+        self.assertEqual([g.name for g in self.settings.bodygroups], ['head_x', 'shirt', 'body_x'])
+
     def test_actions_without_a_bodygroup_cancel(self):
         self.settings.bodygroups.clear()
         self.select('shirt')
-        for action in ('ASSIGN', 'REMOVE', 'DELETE', 'SELECT', 'DESELECT', 'UP', 'DOWN'):
+        for action in ('ASSIGN', 'REMOVE', 'DELETE', 'SELECT', 'DESELECT', 'UP', 'DOWN',
+                       'GROUP_UP', 'GROUP_DOWN'):
             self.assertEqual(self.edit(action), {'CANCELLED'}, action)
 
     def mesh_index(self, key):

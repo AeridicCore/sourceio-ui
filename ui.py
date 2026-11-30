@@ -132,6 +132,8 @@ class SCB_OT_BodygroupEdit(bpy.types.Operator):
         ('DESELECT', 'Deselect', "Deselect this bodygroup's meshes"),
         ('UP', 'Move up', 'Move the selected choice up; the first is the default choice'),
         ('DOWN', 'Move down', 'Move the selected choice down'),
+        ('GROUP_UP', 'Move bodygroup up', "Move the bodygroup up in SFM's bodygroup list"),
+        ('GROUP_DOWN', 'Move bodygroup down', "Move the bodygroup down in SFM's bodygroup list"),
     ))
 
     @classmethod
@@ -171,6 +173,12 @@ class SCB_OT_BodygroupEdit(bpy.types.Operator):
             remove_bodygroup(settings, settings.bodygroup_index)
             for row in rows:
                 split_into_own_bodygroup(settings, row)
+        elif self.action in {'GROUP_UP', 'GROUP_DOWN'}:
+            current = settings.bodygroup_index
+            target = current - 1 if self.action == 'GROUP_UP' else current + 1
+            if 0 <= target < len(groups):
+                groups.move(current, target)
+                settings.bodygroup_index = target
         elif self.action in {'SELECT', 'DESELECT'}:
             for choice in group.choices:
                 if choice.obj is not None and choice.obj.name in context.view_layer.objects:
@@ -346,6 +354,10 @@ class SCB_PT_bodygroups(_Panel, bpy.types.Panel):
         col = line.column(align=True)
         col.operator(edit, text='', icon='ADD').action = 'ADD'
         col.operator(edit, text='', icon='REMOVE').action = 'DELETE'
+        if len(settings.bodygroups) > 1:
+            col.separator()
+            col.operator(edit, text='', icon='TRIA_UP').action = 'GROUP_UP'
+            col.operator(edit, text='', icon='TRIA_DOWN').action = 'GROUP_DOWN'
         if not 0 <= settings.bodygroup_index < len(settings.bodygroups):
             return
         group = settings.bodygroups[settings.bodygroup_index]

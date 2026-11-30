@@ -146,6 +146,14 @@ class BuildTest(unittest.TestCase):
         self.assertRegex(qc, r'\$bodygroup "top"\s*\{\s*studio "[^"]*shirt[^"]*"\s*'
                              r'studio "[^"]*head_x[^"]*"\s*blank\s*\}')
 
+    def test_bodygroups_in_list_order(self):
+        head = next(r for r in self.settings.meshes if r.obj == self.s['head'])
+        head.role = 'BODYGROUP'  # shirt, head_x
+        self.settings.bodygroup_index = 1
+        bpy.ops.sio_character.bodygroup_edit(action='GROUP_UP')
+        qc = plan_model(build_tree(self.scene).nodes[OUTPUT_NODE_NAME]).qc_text
+        self.assertLess(qc.index('$bodygroup "head_x"'), qc.index('$bodygroup "shirt"'))
+
     def test_plan_error_writes_nothing(self):
         self.settings.bodygroups[0].name = 'my shirt'
         with self.assertRaises(PlanError):
