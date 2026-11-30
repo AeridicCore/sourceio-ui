@@ -4,7 +4,7 @@
 
 **Goal:** All bodygroup editing in a popover on each `$bodygroup` row; no Bodygroups panel; Meshes → Models.
 
-**Architecture:** `SCB_MeshRow.bodygroup_index` (IntProperty get/set, moves the mesh) replaces the `bodygroup` enum; `sio_character.bodygroup_edit(action NEW/UP/DOWN, row)` acts on a row index; `SCB_PT_bodygroup_popover` draws for `context.scb_row` (fallback: selected row).
+**Architecture:** `SCB_MeshRow.bodygroup_index` (IntProperty, get only; writes ignored) is the popover list's highlight and replaces the `bodygroup` enum; `sio_character.bodygroup_edit(action MOVE/NEW/UP/DOWN, row, group)` acts on a row index; `SCB_PT_bodygroup` draws for `context.scb_row` (fallback: selected row).
 
 **Tech Stack:** Blender 5.2 Python, unittest in headless Blender.
 
@@ -15,7 +15,7 @@
 - Copy: panel "Models", popover list, "+", "Blank".
 
 ## Review Focus
-- Setting `bodygroup_index` to the current group or out of range: no change, no error.
+- MOVE to the current group or out of range: no change, no error; writing `bodygroup_index` moves nothing.
 - A move that deletes a group before the target: the mesh lands in the target.
 - NEW on a mesh alone in its group: name reused, no empty group left.
 - UP/DOWN act on the row's own group, not a panel selection.

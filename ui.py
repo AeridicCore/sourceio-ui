@@ -147,6 +147,8 @@ class SCB_OT_BodygroupEdit(bpy.types.Operator):
         if self.action == 'NEW':
             move_to_new_bodygroup(settings, row)
             return {'FINISHED'}
+        if row.bodygroup_index < 0:
+            return {'CANCELLED'}
         group = settings.bodygroups[row.bodygroup_index]
         current = group.choice_index
         target = current - 1 if self.action == 'UP' else current + 1
@@ -393,7 +395,7 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
         layout = self.layout
         eyes = [row for row in settings.meshes if row.obj is not None and row.role == 'EYE']
         if not eyes:
-            layout.label(text='Set the eye meshes to Eye in Meshes', icon='INFO')
+            layout.label(text='Set the eye meshes to Eye in Models', icon='INFO')
             return
         materials = {row.mat: row for row in settings.materials if row.mat}
         sided = sorted(((eye_side(row.obj, eye_centre(row.obj)), row) for row in eyes),

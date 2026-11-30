@@ -238,6 +238,10 @@ class ScanTest(unittest.TestCase):
         self.edit('DOWN', 'body')  # body's own group (one choice) is untouched
         self.assertEqual(self.groups()[0], ('shirt', ['ReVAmped_head_x', 'shirt']))
 
+    def test_reorder_of_a_row_in_no_bodygroup_does_nothing(self):
+        self.settings.bodygroups.clear()  # a 0.4.0 file before Scan
+        self.assertEqual(self.edit('UP', 'shirt'), {'CANCELLED'})
+
     def test_scan_groups_existing_rows_before_new_meshes(self):
         self.settings.bodygroups.clear()  # a 0.4.0 file
         fixtures.add_mesh('ReVAmped_aaa', self.s['rig'])
