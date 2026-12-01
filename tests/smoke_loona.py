@@ -3,12 +3,14 @@
 Run on a *copy* of the .blend, never the original::
 
     blender -b COPY.blend --factory-startup --python-exit-code 1 \
-        --python tests/smoke_loona.py -- SANDBOX OUT_DIR
+        --python tests/smoke_loona.py -- SANDBOX OUT_DIR [qci=BIP_IFY.qci vrd=HELPERS.vrd] [COMMAND]
 
 Scans, sets up and bakes the eyes, builds, plans with SourceIO, exports and
 compiles into ``OUT_DIR``, then reads the eyeballs, the ``eyes`` attachment and
 the viewTarget flex controllers back from the compiled ``.mdl`` and compares
-them to the scene.
+them to the scene. With ``qci=`` and ``vrd=`` (e.g. ReVAmped's ``bip_ify.qci`` and
+``helperbones_loona.vrd``) it also imports the bone renames and procedural bones
+and reads the compiled helpers back.
 """
 
 import re
@@ -18,6 +20,8 @@ from pathlib import Path
 
 args = sys.argv[sys.argv.index('--') + 1:]
 sandbox, out = Path(args[0]).resolve(), Path(args[1]).resolve()
+options = dict(arg.split('=', 1) for arg in args[2:] if arg.startswith(('qci=', 'vrd=')))
+command = next((arg for arg in args[2:] if not arg.startswith(('qci=', 'vrd='))), None)
 sys.path[:0] = [str(sandbox), str(Path(__file__).resolve().parents[2])]
 
 import bpy  # noqa: E402
@@ -49,9 +53,26 @@ settings.material_dir = 'models/aeridiccore/loona_v5'
     '\t\tSearchPaths\n\t\t{\n\t\t\tGame |gameinfo_path|.\n\t\t}\n\t}\n}\n')
 settings.content_root = str(out / 'content')
 settings.game_root = str(out / 'game')
-if len(args) > 2:  # optional: an external compiler command with {game} and {qc}
+if command:  # optional: an external compiler command with {game} and {qc}
     settings.compiler = 'COMMAND'
-    settings.compiler_command = args[2]
+    settings.compiler_command = command
+if options:
+    from sourceio_ui.procedural import import_vrd  # noqa: E402
+    # The ReVAmped VRDs describe the deform skeleton (helpers beside the chain); Rigify's own
+    # rig chains the .001 bones, so its parents don't match.
+    settings.rig = bpy.data.objects['rig_deform']
+    bpy.ops.sio_character.import_qci(filepath=options['qci'])
+    # bip_ify.qci renames DEF-eye.L and DEF-eye_master.L both to bip_eye_L; this rig has both.
+    lines, targets = [], set()
+    for line in settings.bone_table.as_string().splitlines():
+        target = line.split('=')[-1].strip() if '=' in line and not line.startswith('#') else None
+        if target is None or target not in targets:
+            lines.append(line)
+        targets.add(target)
+    settings.bone_table.from_string('\n'.join(lines) + '\n')
+    imported, skipped = import_vrd(settings, Path(options['vrd']).read_text(encoding='utf-8-sig'))
+    print(f'SMOKE helpers imported: {imported}')
+    print(f'SMOKE helpers skipped: {skipped}')
 rows = {row.obj.name: row for row in settings.meshes}
 # As in loona.qc: panties share the pants bodygroup, chipped ears share ears
 # (a file saved with that grouping already keeps it).
@@ -165,3 +186,8 @@ for controller in mdl.flex_controllers:
               f'range {controller.min:g} {controller.max:g} (want eyes, -{settings.eye_range:g} '
               f'{settings.eye_range:g})')
 print(f'SMOKE mdl flex controllers: {len(mdl.flex_controllers)}')
+for bone in mdl.bones:
+    rule = bone.procedural_rule
+    if rule is not None and hasattr(rule, 'control_bone_index'):
+        print(f'SMOKE mdl helper {bone.name}: control {mdl.bones[rule.control_bone_index].name}, '
+              f'{len(rule.triggers)} triggers, first pos {tuple(round(c, 3) for c in rule.triggers[0].pos)}')

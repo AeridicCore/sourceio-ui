@@ -197,7 +197,8 @@ def unregister():
             handlers.remove(_on_update)
 
 
-def _active_helper(settings):
+def active_helper(settings):
+    """The helper row selected in the panel, or ``None``."""
     index = settings.helper_index
     return settings.helpers[index] if 0 <= index < len(settings.helpers) else None
 
@@ -233,7 +234,7 @@ class SCB_OT_HelperEdit(bpy.types.Operator):
             settings.helpers.add()
             settings.helper_index = len(settings.helpers) - 1
             return {'FINISHED'}
-        row = _active_helper(settings)
+        row = active_helper(settings)
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}
@@ -267,7 +268,7 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
 
     def execute(self, context):
         settings = context.scene.sio_character
-        row = _active_helper(settings)
+        row = active_helper(settings)
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}

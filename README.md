@@ -51,7 +51,8 @@ Everything is in the **SFM Export** tab of the 3D Viewport sidebar (N).
 3. **Materials**: check the shader and textures per material.
 4. **Eyes**: place the eye position; pick or bake the iris textures.
 5. **Flexes**: keep the controller count at 128 or fewer.
-6. **Build**: press **Build nodes**, then **Compile**.
+6. **Procedural Bones** (optional): import the `.vrd` or record triggers.
+7. **Build**: press **Build nodes**, then **Compile**.
 
 Rescanning keeps your choices for meshes and materials that still exist.
 Rebuilding replaces the generated tree, so make changes in the panels, not in
@@ -221,6 +222,54 @@ keys Build will mute, and the controllers it will rename.
 - Keep it at 128 flex controllers or fewer: SFM's studiomdl and HLMV crash at
   129. A stereo controller counts as two, and the eyes add their own.
 
+### Procedural Bones
+
+Quaternion helper bones (`$proceduralbones`): the game poses a *helper* bone
+from the rotation of a *control* bone, relative to the control's parent. Each
+*trigger* pairs a control rotation with a helper rotation and offset; the
+helper blends the triggers whose rotation is within their *tolerance* of the
+control's current rotation. Build writes one SourceIO Helper bone node per
+helper, and SourceIO writes the `.vrd` next to the QC.
+
+| Control | Action |
+|---|---|
+| List, **+** / **−** | The helpers, in VRD order. Removing one restores its constraints. |
+| Import (beside the list) | Add the helpers of a `.vrd` (see below). |
+| Helper / Control | The two bones, picked from the rig. |
+| **Live preview** | Pose the helper from the control the way the game will, while you pose the rig. The trigger list shows each trigger's share of the blend. |
+| **Restore** | Turn Live preview off and unmute the constraints it and Pose muted. |
+| Trigger list, **+** | Add a trigger from the current pose of both bones. |
+| **−** / Pose / Update | Remove the selected trigger / pose both bones like it / replace it with the current pose. |
+| Below the list | The selected trigger's tolerance, rotations and location, as pose bones show them (relative to the rest pose). |
+
+**Importing a .vrd.** VRD values are in Source units: positions are divided
+by *Scale* (Model Setup), so keep it at the value the VRD was compiled with
+(39.37 for `$scale 39.37`). The import refuses a VRD whose `<basepos>` values
+don't match the rig at that scale. Bone names may be the rig's own or the
+exported names of the bone rename table. Helpers whose bones the rig doesn't
+have are skipped and listed (for example the `DEF-RightHam.001` helpers of
+older ReVAmped rigs). Each helper's parents must match the rig, as studiomdl
+requires. The ReVAmped VRDs describe the deform skeleton (`rig_deform`), where
+the `.001` bones sit beside the chain. In Rigify's `rig` they are chain
+segments, so their parents don't match. Importing a helper that is already
+listed replaces it.
+
+**Constraints.** Helper bones on a deform rig usually follow the control rig
+through constraints (Copy Transforms), which would hide a preview. Live
+preview mutes the helper's enabled constraints. Pose mutes both bones'
+constraints. Both remember exactly which ones they muted, so turning Live
+preview off or **Restore** unmutes only those, even after the file is saved
+and reopened. With the constraints on, **+** and Update record the
+pose the control rig gives the helper, so you can pose the control rig and
+capture its twist directly. After Pose they record the bones' own channels.
+Recording is refused while Live preview is on.
+
+**Build refuses** when SourceIO would: a bone missing from the rig, a helper
+without triggers, a control bone inside its helper, or an exported name with a
+`.` (studiomdl can't match it in procedural bones). Rename such bones with the
+bone rename table, e.g. ReVAmped's `bip_ify.qci` (`DEF-forearm.R.001` →
+`hlp_forearm_R`).
+
 ### Build
 
 - **Build nodes** creates (or replaces) the generated node tree.
@@ -253,9 +302,9 @@ Build writes nothing and reports why when, for example:
 
 ## Not supported yet
 
-`eyelid` flexes, `$proceduralbones`, jigglebones, attachments other than the
-eyes, hitboxes, skins and LODs. Add them in the node tree with SourceIO's own
-nodes after building; they are replaced on the next Build.
+`eyelid` flexes, jigglebones, `<aimconstraint>` helpers, attachments other than
+the eyes, hitboxes, skins and LODs. Add them in the node tree with SourceIO's
+own nodes after building; they are replaced on the next Build.
 
 ## Development
 

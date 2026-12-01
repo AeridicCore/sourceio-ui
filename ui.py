@@ -11,6 +11,7 @@ from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_con
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
+from .procedural import active_helper, preview_shares
 from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
                    split_into_own_bodygroup, unique_bodygroup_name)
 
@@ -85,6 +86,40 @@ class SCB_UL_choices(bpy.types.UIList):
 
     def draw_filter(self, context, layout):
         """No filter or sort options: the list must show the exported order."""
+
+
+class SCB_UL_helpers(bpy.types.UIList):
+    """Helper bones: helper and trigger count; an error icon when the rig lacks the helper or
+    control bone, an eye while Live preview is on."""
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property):
+        rig = data.rig
+        missing = rig is not None and any(name.strip() not in rig.data.bones
+                                          for name in (item.bone, item.control_bone))
+        split = layout.split(factor=0.8)
+        split.label(text=item.bone or '(pick the helper)', icon='ERROR' if missing else 'BONE_DATA')
+        split.label(text=str(len(item.triggers)), icon='HIDE_OFF' if item.live_preview else 'NONE')
+
+    def draw_filter(self, context, layout):
+        """No filter or sort options: Build writes the list order."""
+
+
+class SCB_UL_triggers(bpy.types.UIList):
+    """A helper's triggers: number, share of the live preview blend, tolerance."""
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property,
+                  index=0, flt_flag=0):
+        split = layout.split(factor=0.6)
+        shares, _ = preview_shares(data)
+        if data.live_preview and index < len(shares):
+            split.label(text=f'{index + 1}: {shares[index]:.0%}',
+                        icon='KEYFRAME_HLT' if shares[index] else 'KEYFRAME')
+        else:
+            split.label(text=f'Trigger {index + 1}')
+        split.prop(item, 'tolerance', text='', emboss=False)
+
+    def draw_filter(self, context, layout):
+        """No filter or sort options: trigger numbers must match the VRD."""
 
 
 def _selected_objects(context):
@@ -557,6 +592,63 @@ class SCB_PT_flexes(_Panel, bpy.types.Panel):
             box.label(text=f'and {len(lines) - _LIST_PREVIEW} more')
 
 
+class SCB_PT_procedural(_Panel, bpy.types.Panel):
+    """$proceduralbones helpers: import a .vrd, or record triggers from poses; Build writes them."""
+    bl_label = 'Procedural Bones'
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        settings = context.scene.sio_character
+        layout = self.layout
+        edit = 'sio_character.helper_edit'
+        line = layout.row()
+        line.template_list('SCB_UL_helpers', '', settings, 'helpers', settings, 'helper_index', rows=3)
+        col = line.column(align=True)
+        col.operator(edit, text='', icon='ADD').action = 'ADD'
+        col.operator(edit, text='', icon='REMOVE').action = 'REMOVE'
+        col.separator()
+        col.operator('sio_character.import_vrd', text='', icon='IMPORT')
+        row = active_helper(settings)
+        if row is None:
+            return
+        rig = settings.rig
+        col = layout.column()
+        col.use_property_split = True
+        col.use_property_decorate = False
+        for name in ('bone', 'control_bone'):
+            if rig is not None:
+                col.prop_search(row, name, rig.data, 'bones')
+            else:
+                col.prop(row, name)
+        line = layout.row(align=True)
+        line.prop(row, 'live_preview', toggle=True, icon='HIDE_OFF' if row.live_preview else 'HIDE_ON')
+        sub = line.row(align=True)
+        sub.enabled = row.live_preview or bool(row.muted)
+        sub.operator(edit, text='Restore', icon='CONSTRAINT_BONE').action = 'RESTORE'
+        shares, error = preview_shares(row)
+        if row.live_preview and error:
+            layout.label(text=error, icon='ERROR')
+        elif row.live_preview and shares and not any(shares):
+            layout.label(text='No trigger in range: the game uses trigger 1', icon='INFO')
+        trigger_op = 'sio_character.helper_trigger'
+        line = layout.row()
+        line.template_list('SCB_UL_triggers', '', row, 'triggers', row, 'trigger_index', rows=3)
+        col = line.column(align=True)
+        col.operator(trigger_op, text='', icon='ADD').action = 'ADD'
+        col.operator(trigger_op, text='', icon='REMOVE').action = 'REMOVE'
+        col.separator()
+        col.operator(trigger_op, text='', icon='ARMATURE_DATA').action = 'POSE'
+        col.operator(trigger_op, text='', icon='FILE_REFRESH').action = 'UPDATE'
+        if not 0 <= row.trigger_index < len(row.triggers):
+            return
+        trigger = row.triggers[row.trigger_index]
+        col = layout.column()
+        col.use_property_split = True
+        col.use_property_decorate = False
+        for name in ('tolerance', 'control_rotation', 'helper_rotation', 'helper_location'):
+            col.prop(trigger, name)
+
+
 class SCB_PT_build(_Panel, bpy.types.Panel):
     """Build the node tree and run SourceIO's export buttons."""
     bl_label = 'Build'
@@ -653,7 +745,7 @@ class SCB_OT_RunSourceIO(bpy.types.Operator):
             return operator(output_node=OUTPUT_NODE_NAME)
 
 
-classes = (SCB_UL_meshes, SCB_UL_materials, SCB_UL_bodygroups, SCB_UL_choices,
-           SCB_OT_BodygroupEdit, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_OT_ImportQci,
+classes = (SCB_UL_meshes, SCB_UL_materials, SCB_UL_bodygroups, SCB_UL_choices, SCB_UL_helpers,
+           SCB_UL_triggers, SCB_OT_BodygroupEdit, SCB_PT_setup, SCB_OT_NewBoneTable, SCB_OT_ImportQci,
            SCB_PT_meshes, SCB_PT_bodygroups, SCB_PT_materials, SCB_PT_eyes, SCB_PT_eyes_advanced,
-           SCB_PT_flexes, SCB_PT_build, SCB_OT_OpenTree, SCB_OT_RunSourceIO)
+           SCB_PT_flexes, SCB_PT_procedural, SCB_PT_build, SCB_OT_OpenTree, SCB_OT_RunSourceIO)
