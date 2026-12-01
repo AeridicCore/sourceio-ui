@@ -7,6 +7,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
 
 from .eyes import eye_bone, eye_centre, eye_diameter, iris_coverage
 from .scan import join_bodygroup, leave_bodygroup, trace_base
+from .sourceio_api import sourceio_module
 
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
@@ -176,6 +177,59 @@ class SCB_Bodygroup(bpy.types.PropertyGroup):
     choice_index: IntProperty()
 
 
+def _helper_recipes():
+    return sourceio_module('source1.model_export.procedural_bones')
+
+
+class SCB_HelperTrigger(bpy.types.PropertyGroup):
+    """One VRD ``<trigger>``, stored relative to the rest pose as pose bones show it
+    (the fields and meanings of SourceIO's Helper bone node)."""
+    tolerance: FloatProperty(
+        name='Tolerance', default=90.0, min=0.01, max=360.0, soft_max=180.0, precision=1,
+        description='Degrees the control may turn away from this trigger before it stops '
+                    'having influence')
+    control_rotation: FloatVectorProperty(
+        name='Control rotation', size=3, subtype='EULER',
+        description='Control bone rotation (XYZ Euler) relative to its rest pose')
+    helper_rotation: FloatVectorProperty(
+        name='Helper rotation', size=3, subtype='EULER',
+        description='Helper bone rotation (XYZ Euler) relative to its rest pose at this trigger')
+    helper_location: FloatVectorProperty(
+        name='Helper location', size=3, subtype='TRANSLATION',
+        description='Helper bone location relative to its rest pose, in its rest bone space, '
+                    'at this trigger')
+
+    def recipe(self):
+        return _helper_recipes().HelperTriggerRecipe(
+            self.tolerance, tuple(self.control_rotation), tuple(self.helper_rotation),
+            tuple(self.helper_location))
+
+
+def _live_preview_changed(row, context):
+    from .procedural import preview_toggled
+    preview_toggled(row, context.scene)
+
+
+class SCB_Helper(bpy.types.PropertyGroup):
+    """A ``$proceduralbones`` quaternion helper: a bone the engine poses from a control bone."""
+    bone: StringProperty(name='Helper', description='Bone the engine poses from the triggers')
+    control_bone: StringProperty(
+        name='Control', description='Bone whose rotation, relative to its parent, selects the triggers')
+    triggers: CollectionProperty(type=SCB_HelperTrigger)
+    trigger_index: IntProperty()
+    live_preview: BoolProperty(
+        name='Live preview', update=_live_preview_changed,
+        description="Pose the helper from the control bone the way the game will, muting the "
+                    "helper's constraints until it is turned off")
+    # 'bone<TAB>constraint' lines of the constraints this add-on muted, so exactly those are unmuted.
+    muted: StringProperty(options={'HIDDEN'})
+
+    def recipe(self):
+        return _helper_recipes().HelperBoneRecipe(
+            self.bone.strip(), self.control_bone.strip(),
+            tuple(trigger.recipe() for trigger in self.triggers))
+
+
 def _is_armature(_self, obj):
     return obj.type == 'ARMATURE'
 
@@ -244,6 +298,9 @@ class SCB_Settings(bpy.types.PropertyGroup):
     iris_scale: FloatProperty(
         name='Iris size', default=100.0, min=1.0, soft_max=200.0, subtype='PERCENTAGE',
         description='Size of the iris texture on the eyes; 100%: the measured or baked size')
+    helpers: CollectionProperty(type=SCB_Helper)
+    helper_index: IntProperty()
 
 
-classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_Settings)
+classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_HelperTrigger,
+           SCB_Helper, SCB_Settings)

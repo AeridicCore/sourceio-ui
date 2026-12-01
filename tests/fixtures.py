@@ -158,3 +158,45 @@ def make_eye_scene():
         'eye_l': add_eye('L', rig, image_material('eyeball_l', _image('pupil_l.png'))),
         'eye_r': add_eye('R', rig, image_material('eyeball_r', _image('pupil_r.png'))),
     }
+
+
+#: ``bone: (head, tail, parent)`` of the arm in :func:`make_helper_scene` (a Rigify-like chain).
+ARM_BONES = {
+    'DEF-upper_arm.R': ((0, 0, 1), (0, 0.3, 1), 'root'),
+    'DEF-upper_arm.R.001': ((0, 0.15, 1), (0, 0.3, 1), 'DEF-upper_arm.R'),
+    'DEF-forearm.R': ((0, 0.3, 1), (0, 0.6, 1), 'DEF-upper_arm.R'),
+    'DEF-forearm.R.001': ((0, 0.45, 1), (0, 0.6, 1), 'DEF-forearm.R'),
+    'DEF-hand.R': ((0, 0.6, 1), (0, 0.7, 1), 'DEF-forearm.R'),
+}
+#: Dot-free exported names, as bip_ify.qci gives the ReVAmped rigs.
+ARM_RENAMES = {
+    'DEF-upper_arm.R': 'bip_upperArm_R', 'DEF-upper_arm.R.001': 'hlp_upperarm_R',
+    'DEF-forearm.R': 'bip_lowerArm_R', 'DEF-forearm.R.001': 'hlp_forearm_R', 'DEF-hand.R': 'bip_hand_R',
+}
+
+
+def make_helper_scene():
+    """:func:`make_scene` plus a right arm with twist helpers and a bone rename Text.
+
+    ``DEF-forearm.R.001`` copies half of ``DEF-hand.R``'s local Y rotation (an enabled
+    Copy Rotation) and has a Limit Location the user muted.
+    """
+    scene = make_scene()
+    rig = scene['rig']
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    for name, (head, tail, parent) in ARM_BONES.items():
+        bone = rig.data.edit_bones.new(name)
+        bone.head, bone.tail, bone.parent = head, tail, rig.data.edit_bones[parent]
+    bpy.ops.object.mode_set(mode='OBJECT')
+    helper = rig.pose.bones['DEF-forearm.R.001']
+    twist = helper.constraints.new('COPY_ROTATION')
+    twist.target, twist.subtarget = rig, 'DEF-hand.R'
+    twist.use_x = twist.use_z = False
+    twist.owner_space = twist.target_space = 'LOCAL'
+    twist.influence = 0.5
+    helper.constraints.new('LIMIT_LOCATION').mute = True
+    table = bpy.data.texts.new('rig bone names')
+    table.from_string(''.join(f'{source} = {target}\n' for source, target in ARM_RENAMES.items()))
+    scene['bone_table'] = table
+    return scene
