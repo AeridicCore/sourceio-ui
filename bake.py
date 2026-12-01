@@ -39,6 +39,18 @@ def _bake_image(current, name, size, non_color):
     return image, True
 
 
+def bake_device():
+    """``'GPU'`` when Cycles' preferences have a GPU backend with an enabled GPU device, else
+    ``'CPU'``; whatever the scene's own Device setting. Cycles itself falls back to the CPU when
+    that GPU is gone (an eGPU unplugged since)."""
+    addon = bpy.context.preferences.addons.get('cycles')
+    prefs = addon.preferences if addon else None
+    if prefs is None or prefs.compute_device_type == 'NONE':
+        return 'CPU'
+    prefs.refresh_devices()
+    return 'GPU' if any(device.use and device.type != 'CPU' for device in prefs.devices) else 'CPU'
+
+
 def _uses(obj, material):
     """Some face of ``obj`` has ``material`` (a slot alone doesn't count)."""
     slots = [index for index, slot in enumerate(obj.material_slots) if slot.material == material]
@@ -119,7 +131,7 @@ def bake_material(scene, row):
         bake_scene = bpy.data.scenes.new('sio_material_bake')
         bake_scene.render.engine = 'CYCLES'
         bake_scene.cycles.samples = 1
-        bake_scene.cycles.device = scene.cycles.device
+        bake_scene.cycles.device = bake_device()
         for obj, mesh in zip(objects, meshes):
             temp = bpy.data.objects.new(f'sio_bake_{obj.name}', mesh)
             temp.matrix_world = obj.matrix_world

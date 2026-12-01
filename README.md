@@ -162,6 +162,8 @@ other layered setups: only the first image is exported. Under the warning,
 - At the size of the largest image in that channel (1024 without one), into
   packed images `<material>_baked` and `<material>_baked_n` that become the
   material's Base texture and Normal map.
+- On the GPU when Cycles has one enabled (Preferences › System › Cycles Render
+  Devices), whatever the scene's Device setting; otherwise on the CPU.
 - The .blend is saved first. Your objects and materials are not changed.
 
 Press **Bake again** after editing the layers; it reuses its images.
