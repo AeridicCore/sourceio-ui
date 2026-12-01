@@ -1,151 +1,232 @@
 # SourceIO UI
 
-A Blender 5.2 extension that sets up [SourceIO](https://github.com/REDxEYE/SourceIO)'s
+A Blender extension that sets up [SourceIO](https://github.com/REDxEYE/SourceIO)'s
 Source 1 export nodes for a rigged character, so it can be compiled for
 Source Filmmaker without wiring the node graph by hand.
 
-You scan the scene, check the results in a few plain lists, and press
-**Build nodes**. The add-on writes a complete SourceIO "model definition" tree:
-model entries, bodygroups, one VMT per material with its VTFs, and a flex rule
-graph built from the shape keys. SourceIO's own Preview / Export / Compile then
-do the rest.
+Scan the scene, check the results in a few lists, press **Build nodes**. The
+add-on writes a complete SourceIO model definition tree: `$model` entries,
+bodygroups, eyeballs, one VMT per material with its VTFs, and a flex rule
+graph built from the shape keys. SourceIO's Preview / Export / Compile do the
+rest.
+
+- [Requirements](#requirements)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Panels](#panels)
+- [Shape-key naming](#shape-key-naming)
+- [When Build refuses](#when-build-refuses)
+- [Not supported yet](#not-supported-yet)
+- [Development](#development)
 
 ## Requirements
 
 - Blender 5.2 or newer.
-- SourceIO `86b0440` with the eye position patch (`sourceio_eye_position.diff`,
-  sent to REDxEYE), installed and enabled. The Build panel says so if it is
-  missing.
+- SourceIO from `master`, commit
+  [`271303c`](https://github.com/REDxEYE/SourceIO/commit/271303ccd04dbdc58a6323d41e28ef42c4219b66)
+  or newer (eye position support), installed and enabled. The Build panel
+  tells you when SourceIO is missing or too old.
 
 ## Install
 
-Blender → *Edit → Preferences → Get Extensions → ⌄ → Install from Disk…* and
-pick a zip of this folder. For development, link the folder into
-`%APPDATA%/Blender Foundation/Blender/5.2/extensions/user_default/` and
-enable it in the preferences.
+Build a zip and install it:
 
-## Using it
+```bash
+blender --command extension build --source-dir . --output-dir dist
+```
 
-Open the **SFM Export** tab in the 3D Viewport sidebar (N).
+Then *Edit → Preferences → Get Extensions → ⌄ → Install from Disk…* and pick
+the zip from `dist/`.
 
-1. **Model Setup**: pick the rig (detected automatically), set the model
-   path (`models/.../name.mdl`), the material folder under `materials/`, the
-   content root (receives QC and meshes) and the game root (the folder with
-   `gameinfo.txt`). Scale defaults to 39.37 (Blender metres to SFM units).
-   *Compiler* picks SourceIO's backend; *Custom command* takes a command such
-   as `"C:/…/SourceFilmmaker/game/bin/studiomdl.exe" -nop4 -game {game} {qc}`
-   and *Blender Source Tools* the folder containing `studiomdl.exe`.
-   *Bone renames* is optional: a Text of `Blender name = exported name`
-   lines (SourceIO's bone rename table). The refresh button fills the Text
-   with every bone of the rig, keeping renames already in it; edit the
-   right-hand names. The folder button imports the `$RenameBone` lines of a
-   `.qci` (e.g. `bip_ify.qci`) into the Text, skipping bones the rig doesn't
-   have. Names match in any case, as in studiomdl (`DEF-Head` renames
-   `DEF-head`); a line in the rig's own case wins. A rename from the file
-   replaces the same bone's line. Press **Scan scene**.
-2. **Models**: every mesh deformed by the rig, each as `$model` (always on),
-   **$bodygroup** (switchable), **Eye** or **Skip**. *QC name* is a `$model`
-   or Eye mesh's name in the QC and its mesh file name. A `$bodygroup` row
-   shows its bodygroup in the third column.
+For development, link the repository folder into
+`%APPDATA%/Blender Foundation/Blender/5.2/extensions/user_default/sourceio_ui`
+and enable **SourceIO UI** in the preferences.
 
-   **Bodygroups** (inside Models) works like Blender's bone collections:
-   pick a bodygroup in the list (double-click renames it; the arrows beside
-   it set the order of SFM's bodygroup list), select meshes in
-   the viewport or Outliner, then **Assign** moves the selected `$bodygroup`
-   meshes to it (last, in Models-list order; other selected meshes are
-   skipped). Hidden meshes (common for alternatives) can't be selected in the
-   viewport: select them in the Outliner (any window, with Sync Selection on),
-   or, when no selected mesh is a `$bodygroup`, Assign and Remove use the
-   mesh selected in the Models list. **Remove** takes the
-   selected meshes out; each gets a bodygroup of its own. **Select** /
-   **Deselect** pick the bodygroup's meshes in the viewport.
-   **+** adds a bodygroup with the selected `$bodygroup` meshes (empty if
-   none); **−** deletes it, giving its meshes bodygroups of their own.
-   Below: the bodygroup's choices (with two or more, the arrows reorder
-   them; the first is the one SFM shows by default) and **Blank**, a
-   switched-off choice last.
+## Quick start
 
-   Every `$bodygroup` mesh is in exactly one bodygroup: setting a mesh to
-   `$bodygroup` (or Scan) puts it in the bodygroup named after it, and a
-   bodygroup emptied by moving its meshes away is deleted (empty ones are
-   not written to the QC). A choice's mesh file is named after its object.
+Everything is in the **SFM Export** tab of the 3D Viewport sidebar (N).
 
-   SFM also lists every `$model` (and each Eye) as a bodygroup with one
-   choice: studiomdl makes each `$model` a bodypart, as in any compiled model.
-3. **Materials**: the VMT shader per material (VertexLitGeneric by default,
-   teeth included: SFM renders the Teeth shader broken, so it isn't offered).
-   The base texture and normal
-   map are read from the material's Principled BSDF. A material with no
-   texture gets a 32×32 texture of its base colour. VMTs and VTFs are named
-   after the material: `<material>.vmt`, `<material>.vtf`, `<material>_n.vtf`.
-   A warning icon means the material mixes several images or adjusts
-   colours, so only the first image is exported.
-4. **Eyes**: meshes made only of eye materials become **Eye** (a merged
-   mesh mixing eye and other materials stays Skip). Each eye is its own
-   `$model` with an `eyeball`. The shader, one for both eyes, is **Eyes**
-   (dx8, the default) or **EyeRefract**; eye materials offer no other choice.
-   - Shared by both eyes, in the Eye position box: *Iris angle* (how far the
-     irises turn outward; Build gives the left eye the QC's negative sign),
-     *Diameter* (measured from the mesh) and *Iris size*, a percentage of the
-     measured or baked iris width (100%), which only sets how big the iris
-     texture is drawn; the width it gives is listed below it.
-   - Per eye, under **Advanced** (collapsed): *Bone* (the eye bone's parent,
-     usually the head), then:
-   - *Iris texture*: the image found in the eye material, or **Bake from
-     material**, which renders the eye straight from the front (the view
-     Source projects onto the eye), so procedural and parallax irises work.
-     Everything around the eye takes the colour of the eye's edge, so the
-     texture has no transparent area. It saves the file first, uses CPU
-     Cycles in a temporary scene and doesn't change your mesh or material.
-     It takes the colour from the material's Principled BSDF Base Color.
-   - *Eyeball colour/texture* (Eyes only): the rest of the eye, white by
-     default. EyeRefract has no base texture; its `$eyeballradius` is set
-     from the eye's diameter.
-   - The eye's centre is the median of its **selected vertices**, read
-     before modifiers: select the eyeball's vertices in Edit Mode and Build
-     again to move it.
-   - SFM viewTarget: **Place eye position** spawns an empty between the eyes
-     (parented to the head); move it where the viewTarget attachment belongs,
-     usually the bridge of the nose, then **Store eye position** keeps the
-     point (listed in the box) and deletes the empty. The first Store also
-     sets *Pupil Angle* to the centred value below it.
-     The `"eyes"` attachment sits there, facing
-     it from between the eyes, and `$eyeposition` copies it. Each eye also
-     gets one, `"lefteye"` and `"righteye"`: the same rotation, at its own
-     eye's side and height, the same distance ahead. Not placed: SourceIO
-     puts the attachments between and at the eyes, facing forward, and warns.
-     Rotations are written the way QC authors write them (`rotate -90 -90 0`
-     on an upright head bone; a tilted bone shows its tilt in the first value).
-     *Eye range* sets the `eyes_updown` / `eyes_rightleft` controllers'
-     range (±90 by default).
-   - *Pupil Angle* (degrees, both eyes, mirrored): how far a pupil looking
-     straight ahead moves toward the outer corners (negative: toward the
-     nose). Source turns the pupil around the exported eyeball centre; when a
-     lattice moves the visible eye away from it, the pupil reaches one corner
-     early and rolls past it while never reaching the other. Build moves the
-     exported centre sideways along the head bone's X by radius × tan(angle);
-     the meshes stay as they are, and the per-eye attachments follow. The hint
-     below it is the angle that centres it under the visible eye (after
-     modifiers), where the pupil travels equally far both ways.
-   - Model scale is applied by SourceIO; never add `$scale` yourself.
-5. **Flexes**: how many sliders and flex controllers the model will have.
-   Muting a shape key is how you leave a flex out: a name muted on any mesh
-   is left out on every mesh (Build mutes the other copies too; Ctrl+Z
-   undoes it). Keys named like `=== Section ===` are dividers and are always
-   left out. Keep it at 128 flex controllers or fewer (a stereo controller
-   counts as two, and the eyes add two): SFM's studiomdl crashes at 129, and
-   so does HLMV.
-
-   Known issue: SourceIO's *Built-in studiomdl* currently fails on large
-   flex heads (`FixedVector: capacity exceeded`, e.g. the ReVAmped Loona
-   head) that SFM's own studiomdl compiles. Use *Custom command* with SFM's
-   `studiomdl.exe` for those.
-6. **Build**: **Build nodes** creates (or replaces) the generated node tree.
-   Then **Preview**, **Export** or **Compile** run SourceIO on it.
+1. **Model Setup**: check the rig, fill in the paths, press **Scan scene**.
+2. **Models**: check each mesh's role; group switchable meshes in **Bodygroups**.
+3. **Materials**: check the shader and textures per material.
+4. **Eyes**: place the eye position; pick or bake the iris textures.
+5. **Flexes**: keep the controller count at 128 or fewer.
+6. **Build**: press **Build nodes**, then **Compile**.
 
 Rescanning keeps your choices for meshes and materials that still exist.
-Rebuilding replaces the generated tree, so make changes in the panel, not in
+Rebuilding replaces the generated tree, so make changes in the panels, not in
 the nodes.
+
+## Panels
+
+### Model Setup
+
+| Setting | Meaning |
+|---|---|
+| Rig | The armature; detected on Scan. |
+| Bone renames | Optional Text of `Blender name = exported name` lines (SourceIO's bone rename table). |
+| Model path | Compiled `.mdl` path, starting with `models/`. |
+| Material folder | Folder under `materials/` for the VMTs and VTFs. |
+| Content root | Folder that receives the QC and meshes. |
+| Game root | Game folder (with `gameinfo.txt`) that receives the materials and the compiled model. |
+| Scale | Blender units to Source units; 39.37 (metres to inches) by default. Never add `$scale` yourself. |
+| Compiler | *Built-in studiomdl* (SourceIO's), *Blender Source Tools* (folder containing `studiomdl.exe`), *Custom command*, or *Direct export* (in memory, no QC files). |
+
+A custom command takes `{game}` and `{qc}`, for example:
+
+```
+"C:/…/SourceFilmmaker/game/bin/studiomdl.exe" -nop4 -game {game} {qc}
+```
+
+Bone renames, beside the field:
+
+- **Refresh** fills the Text with every bone of the rig and keeps the renames
+  already in it. Edit the right-hand names.
+- **Folder** imports the `$RenameBone` lines of a `.qci` (e.g. `bip_ify.qci`).
+  Names match in any case, as in studiomdl (`DEF-Head` renames `DEF-head`),
+  and a line in the rig's own case wins. A rename from the file replaces that
+  bone's line. Lines for bones the rig doesn't have are dropped.
+
+### Models
+
+Every mesh deformed by the rig, with a role:
+
+| Role | Exported as | Scan picks it for |
+|---|---|---|
+| `$model` | Always-on part | Meshes named *head*, and the *body* mesh (the one with most shape keys if several) |
+| `$bodygroup` | A switchable choice in a bodygroup | Other meshes |
+| Eye | Its own `$model` with an `eyeball` | Meshes made only of eye materials |
+| Skip | Nothing | Merged meshes mixing eye and other materials |
+
+*QC name* is the name of a `$model` or Eye mesh in the QC and its mesh file.
+A bodygroup choice's mesh file is named after its object. Scan derives names
+from the object: lower case, `.001` suffixes removed, other symbols turned
+into `_`.
+
+SFM also lists every `$model` (and each eye) as a bodygroup with one choice:
+studiomdl makes each `$model` a bodypart.
+
+#### Bodygroups
+
+Inside Models. Works like Blender's bone collections:
+
+| Control | Action |
+|---|---|
+| List | Pick a bodygroup. Double-click renames it. |
+| **+** / **−** | Add a bodygroup with the selected `$bodygroup` meshes (empty if none) / delete it, giving its meshes bodygroups of their own. |
+| Arrows beside the list | Order of SFM's bodygroup list. |
+| **Assign** | Move the selected `$bodygroup` meshes into it, last, in Models-list order. Other selected meshes are skipped. |
+| **Remove** | Take the selected meshes out; each gets a bodygroup of its own. |
+| **Select** / **Deselect** | Select the bodygroup's meshes in the viewport. |
+| Choices list and arrows | Order of the choices. The first is the one SFM shows by default. |
+| **Blank** | A switched-off choice after the meshes (on by default). |
+
+Selection comes from the viewport or any Outliner (with Sync Selection on),
+which is how you pick hidden alternatives. When no selected mesh is a
+`$bodygroup`, Assign and Remove use the mesh selected in the Models list.
+
+Every `$bodygroup` mesh is in exactly one bodygroup. Setting a mesh to
+`$bodygroup` (or scanning it) puts it in the bodygroup named after it. A
+bodygroup left empty is deleted.
+
+### Materials
+
+| Shader | Use |
+|---|---|
+| VertexLitGeneric | Default, teeth included. The Teeth shader renders broken in SFM, so it isn't offered. |
+| UnlitGeneric | Unlit, full-bright. |
+| Eyes / EyeRefract | Eye materials only; set up in the Eyes panel. |
+
+The base texture and normal map are read from the material's Principled
+BSDF. A material with no texture gets a 32×32 texture of its base colour.
+*Flip green* converts an OpenGL (Blender) normal map to DirectX (Source). Scan
+turns it on unless the map is already DirectX: its image name contains
+`directx`, or its node chain separates and recombines the colour channels.
+
+Files are named after the material, in `materials/<material folder>/`:
+`<material>.vmt`, `<material>.vtf`, `<material>_n.vtf` (normal map),
+`<material>_iris.vtf` (eyes).
+
+A warning icon means the material's colour is not a single plain image
+(several images, colour adjustments): only the first image is exported.
+
+### Eyes
+
+Setting a mesh to Eye switches its material to the Eyes shader and measures
+the eyeball diameter, iris size and eye bone.
+
+**Eye position (viewTarget)**
+
+1. **Place eye position** adds an empty, parented to the eye bone, between
+   the eyes.
+2. Move it where the viewTarget should aim from, usually the bridge of the
+   nose.
+3. **Store eye position** keeps the point and deletes the empty. The first
+   Store also sets *Pupil Angle* to the centred value.
+
+The `eyes` attachment sits at the eye position, facing it from between the
+eyes, and `$eyeposition` copies it. `lefteye` and `righteye` get the same
+rotation at each eye's side and height, the same distance ahead. Rotations
+are written the way QC authors write them (`rotate -90 -90 0` on an upright
+head bone). Without a stored eye position, SourceIO places the attachments
+between and at the eyes, facing forward, and warns.
+
+**Shared by both eyes**
+
+| Setting | Meaning |
+|---|---|
+| Shader | Eyes (dx8, default) or EyeRefract. |
+| Eye range | Range of the `eyes_updown` / `eyes_rightleft` controllers, ±90° by default. |
+| Pupil Angle | How far a pupil looking straight ahead moves toward the outer corners (negative: toward the nose). See below. |
+| Iris angle | How far the irises turn outward (Valve uses 2–4°). Build gives the left eye the QC's negative sign. |
+| Diameter | Eyeball diameter, measured from the mesh. |
+| Iris size | Size of the iris texture on the eye, as a percentage of the measured or baked width (100%). The resulting width is listed below it. |
+
+*Pupil Angle*: Source turns the pupil around the exported eyeball centre.
+When a lattice moves the visible eye away from that centre, the pupil reaches
+one corner early and rolls past it while never reaching the other. Build
+moves the exported centre sideways along the eye bone's X by
+radius × tan(angle); the meshes stay as they are and the per-eye attachments
+follow. The hint below the field is the angle that centres the pivot under
+the visible eye (after modifiers), where the pupil travels equally far both
+ways.
+
+**Advanced** (per eye, collapsed)
+
+- *Bone*: the bone the eyeball turns with, usually the head. Scan takes the
+  mesh's most-weighted bone, or its parent when that bone is an eye bone.
+- *Iris texture*: the image found in the eye material, or **Bake from
+  material**. The bake renders the eye straight from the front (the view
+  Source projects onto the eye), so procedural and parallax irises work.
+  Everything around the eye takes the colour of the eye's edge, so the
+  texture has no transparent area. It saves the .blend first (when it has a
+  path), renders 512×512 with CPU Cycles in a temporary scene, and doesn't
+  change your mesh or material.
+- *Eyeball texture / colour* (Eyes only): the rest of the eye, white by
+  default. EyeRefract has no base texture; its `$eyeballradius` comes from
+  the diameter.
+
+The eye's centre is the average of its **selected vertices** (all vertices
+when none are selected), read before modifiers. Select the eyeball's
+vertices in Edit Mode and Build again to move it.
+
+### Flexes
+
+Shows how many sliders and flex controllers the model will have, the shape
+keys Build will mute, and the controllers it will rename.
+
+- Muting a shape key leaves that flex out: a name muted on any mesh is left
+  out on every mesh. Build mutes the other copies too (Ctrl+Z undoes it).
+- Keys named like `=== Section ===` are dividers and are always left out.
+- Keep it at 128 flex controllers or fewer: SFM's studiomdl and HLMV crash at
+  129. A stereo controller counts as two, and the eyes add their own.
+
+### Build
+
+- **Build nodes** creates (or replaces) the generated node tree.
+- **Open node tree** shows it in a node editor.
+- **Preview**, **Export** and **Compile** run SourceIO on it with the current
+  settings.
 
 ## Shape-key naming
 
@@ -156,25 +237,37 @@ the nodes.
 | `EyesAngry_EyesSad` (both parts are shape keys) | corrective driven by `EyesAngry × EyesSad`, no controller of its own |
 | `A.L_B.L` / `A.R_B.R`, `A_B.L` / `A_B.R` | stereo corrective: each side driven by its half of `A × B` |
 | Same name on several meshes | one controller driving all of them |
-| `Key 1` (not a valid controller name) | controller `Key_1` (listed under *Renamed*) |
+| `Key 1` (not a valid controller name) | controller `Key_1`, listed under *Renamed controllers* |
 
-## Not done yet
+## When Build refuses
 
-- `eyelid` flexes, `$proceduralbones`, jigglebones, other attachments,
-  hitboxes, skins and LODs. Add them in the node tree with SourceIO's own
-  nodes after building (they are replaced on the next Build).
+Build writes nothing and reports why when, for example:
 
-## Tests
+- there is no `$model`, or materials were added since the last Scan;
+- two meshes have the same QC name or export to the same file;
+- an Eye mesh holds both eyes, two Eye meshes are on the same side, or an eye
+  material has no iris texture;
+- the bone rename Text has an invalid line;
+- two shape-key names become the same controller, or a stereo pair is used
+  as a single key on another mesh.
 
-Run inside headless Blender against a *copy* of SourceIO:
+## Not supported yet
+
+`eyelid` flexes, `$proceduralbones`, jigglebones, attachments other than the
+eyes, hitboxes, skins and LODs. Add them in the node tree with SourceIO's own
+nodes after building; they are replaced on the next Build.
+
+## Development
+
+Tests run in headless Blender against a *copy* of SourceIO:
 
 ```bash
 blender -b --factory-startup --python-exit-code 1 --python tests/run.py -- SANDBOX [test_flex_plan*]
 ```
 
 `SANDBOX` is a folder containing a `SourceIO` package. `tests/smoke_loona.py`
-builds and compiles the ReVAmped Loona file end to end (run it on a copy of
-the .blend).
+builds and compiles the ReVAmped Loona file end to end; run it on a copy of
+the .blend.
 
 ## License
 
