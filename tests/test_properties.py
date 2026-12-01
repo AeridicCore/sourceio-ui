@@ -16,8 +16,9 @@ class StoredChoicesTest(unittest.TestCase):
                          {'MODEL': 0, 'BODYGROUP': 1, 'SKIP': 2, 'EYE': 3})
 
     def test_shader_numbers(self):
+        # 1 was Teeth (removed: broken in SFM; Scan turns it into VertexLitGeneric)
         self.assertEqual(numbers(SCB_MaterialRow, 'shader'),
-                         {'VERTEXLIT': 0, 'TEETH': 1, 'EYEREFRACT': 2, 'UNLIT': 3, 'EYES': 4})
+                         {'VERTEXLIT': 0, 'EYEREFRACT': 2, 'UNLIT': 3, 'EYES': 4})
 
 
 if __name__ == '__main__':

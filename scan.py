@@ -39,8 +39,7 @@ def _is_eye(material):
 
 
 def _default_shader(material):
-    if 'teeth' in material.name.lower():
-        return 'TEETH'
+    # Teeth materials too: SFM renders the Teeth shader broken.
     return 'EYES' if _is_eye(material) else 'VERTEXLIT'
 
 
@@ -264,6 +263,9 @@ def scan_scene(scene):
         if settings.materials[index].mat not in materials:
             settings.materials.remove(index)
     known = {row.mat for row in settings.materials}
+    for row in settings.materials:
+        if row.shader not in row.bl_rna.properties['shader'].enum_items:
+            row.shader = 'VERTEXLIT'  # Teeth, removed (broken in SFM), in an older file
     for material in materials:
         if material in known:
             continue

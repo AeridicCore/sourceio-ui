@@ -522,6 +522,18 @@ class BoneRenameTest(_EyeScene):
         bpy.ops.sio_character.import_qci(filepath=str(qci))
         self.assertIn('DEF-head = bip_head', self.settings.bone_table.as_string())
 
+    def test_import_qci_matches_bone_names_in_any_case(self):
+        # studiomdl matches $renamebone names in any case; Valve-style QCIs capitalise
+        # (DEF-Head) while Rigify bones don't (DEF-head)
+        qci = Path(self.tmp.name) / 'caps.qci'
+        qci.write_text('$RenameBone DEF-Head bip_head\n$RenameBone "DEF-EYE.l" bip_eye_L\n'
+                       '$RenameBone def-head wrong\n$RenameBone DEF-head bip_head_exact\n')
+        bpy.ops.sio_character.import_qci(filepath=str(qci))
+        lines = [line for line in self.settings.bone_table.as_string().splitlines()
+                 if line and not line.startswith('#')]
+        # The rig's own spelling on the left; an exact-case line wins over case-only ones
+        self.assertEqual(lines, ['DEF-head = bip_head_exact', 'DEF-eye.L = bip_eye_L'])
+
 
 if __name__ == '__main__':
     unittest.main()

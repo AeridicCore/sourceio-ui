@@ -11,7 +11,6 @@ from .scan import join_bodygroup, leave_bodygroup, trace_base
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
     'VERTEXLIT': 'SourceIOVertexLitGenericVMTNode',
-    'TEETH': 'SourceIOTeethVMTNode',
     'EYEREFRACT': 'SourceIOEyeRefractVMTNode',
     'EYES': 'SourceIOEyesVMTNode',
     'UNLIT': 'SourceIOUnlitGenericVMTNode',
@@ -29,7 +28,6 @@ _ROLES = (
 )
 _SHADERS = (
     ('VERTEXLIT', 'VertexLitGeneric', 'Standard lit model shader', 'NONE', 0),
-    ('TEETH', 'Teeth', 'Teeth shader', 'NONE', 1),
     ('EYES', 'Eyes', 'dx8 eye shader most SFM models use (set up in the Eyes panel)',
      'NONE', 4),
     ('EYEREFRACT', 'EyeRefract', 'Refracting eye shader', 'NONE', 2),
@@ -62,6 +60,25 @@ def _both_eyes(name):
         for row in _eye_rows(settings):
             setattr(row, name, value)
     return {'get': get, 'set': set_}
+
+
+_EYE_SHADERS = (('EYES', 'Eyes', 'dx8 eye shader most SFM models use', 'NONE', 0),
+                ('EYEREFRACT', 'EyeRefract', 'Refracting eye shader', 'NONE', 1))
+
+
+def _eye_material_rows(settings):
+    eyes = {slot.material for row in _eye_rows(settings) for slot in row.obj.material_slots}
+    return [row for row in settings.materials if row.mat is not None and row.mat in eyes]
+
+
+def _get_eyes_shader(settings):
+    rows = _eye_material_rows(settings)
+    return 1 if rows and rows[0].shader == 'EYEREFRACT' else 0
+
+
+def _set_eyes_shader(settings, value):
+    for row in _eye_material_rows(settings):
+        row.shader = _EYE_SHADERS[value][0]
 
 
 def _role_changed(row, _context):
@@ -210,6 +227,9 @@ class SCB_Settings(bpy.types.PropertyGroup):
     eye_range: FloatProperty(name='Eye range', default=90.0, min=1.0, max=180.0,
                              description='How far eyes_updown and eyes_rightleft turn the '
                                          'eyes, ± degrees')
+    eyes_shader: EnumProperty(name='Shader', items=_EYE_SHADERS, get=_get_eyes_shader,
+                              set=_set_eyes_shader, options=set(),
+                              description='Eye shader of both eyes')
     pupil_angle: FloatProperty(
         name='Pupil Angle', soft_min=-45.0, soft_max=45.0, min=-80.0, max=80.0,
         description='Degrees a pupil looking straight ahead moves toward the outer corners '

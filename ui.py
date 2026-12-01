@@ -30,14 +30,6 @@ def _eye_materials(settings):
             for slot in row.obj.material_slots if slot.material}
 
 
-def draw_eye_shader(layout, material_row):
-    """The only two shader choices for an eye: Eyes and EyeRefract."""
-    row = layout.row(align=True)
-    row.use_property_split = False  # else each choice draws as "label: toggle"
-    row.prop_enum(material_row, 'shader', 'EYES')
-    row.prop_enum(material_row, 'shader', 'EYEREFRACT')
-
-
 def _bodygroup_of(settings, obj):
     return next((group for group in settings.bodygroups
                  if any(choice.obj == obj for choice in group.choices)), None)
@@ -68,8 +60,8 @@ class SCB_UL_materials(bpy.types.UIList):
         layout.active = item.mat in _exported_materials(data)
         row = layout.row(align=True)
         row.label(text=item.mat.name, icon='ERROR' if item.needs_check else 'MATERIAL')
-        if item.mat in _eye_materials(data):
-            draw_eye_shader(row, item)
+        if item.mat in _eye_materials(data):  # chosen once for both eyes in the Eyes panel
+            row.label(text='Eyes' if item.shader == 'EYES' else 'EyeRefract')
         else:
             row.prop(item, 'shader', text='')
 
@@ -300,12 +292,23 @@ class SCB_OT_ImportQci(bpy.types.Operator, ImportHelper):
             return {'CANCELLED'}
         imported = parse_qci_renames(text)
         bones = [bone.name for bone in settings.rig.data.bones]
+        # studiomdl matches $renamebone names in any case (DEF-Head is DEF-head); a line in the
+        # rig's own case wins over one that only matches ignoring case.
+        names, by_case = set(bones), {name.casefold(): name for name in bones}
+        exact, used = set(), 0
         renames = _read_table(settings.bone_table)
-        renames.update((source, target) for source, target in imported.items()
-                       if source in bones)
+        for source, target in imported.items():
+            bone = source if source in names else by_case.get(source.casefold())
+            if bone is None:
+                continue
+            used += 1
+            if bone == source:
+                exact.add(bone)
+            elif bone in exact:
+                continue
+            renames[bone] = target
         table = _write_table(settings, [(name, renames[name]) for name in bones
                                         if name in renames])
-        used = len(imported.keys() & set(bones))
         self.report({'INFO'}, f'{table.name}: {used} renames imported, '
                               f'{len(imported) - used} skipped (not in {settings.rig.name})')
         return {'FINISHED'}
@@ -434,8 +437,7 @@ def _eye_rows(settings):
 
 
 class SCB_PT_eyes(_Panel, bpy.types.Panel):
-    """Eyes: the viewTarget eye position and the settings shared by both eyes, then each eye's
-    iris texture."""
+    """Eyes: the viewTarget eye position and the settings shared by both eyes."""
     bl_label = 'Eyes'
 
     def draw(self, context):
@@ -460,6 +462,7 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
             box.label(text='Not placed: SourceIO puts the attachment between the eyes', icon='ERROR')
         col = box.column()
         col.use_property_split = True
+        col.row().prop(settings, 'eyes_shader', expand=True)
         col.prop(settings, 'eye_range')
         col.prop(settings, 'pupil_angle')
         col.label(text=f'Centred under the visible eye: {eyes_centred_pupil_angle(settings):.1f}°', icon='INFO')
@@ -471,27 +474,17 @@ class SCB_PT_eyes(_Panel, bpy.types.Panel):
         col.label(text='Iris width: ' + ' / '.join(
             bpy.utils.units.to_string(units.system, 'LENGTH', width * units.scale_length, precision=4)
             for width in widths), icon='INFO')
-        for side, row, material_row in eyes:
-            box = layout.box()
-            box.label(text=f'{"Left" if side == "lefteye" else "Right"} eye: {row.obj.name}', icon='HIDE_OFF')
-            if material_row is None:
-                box.label(text='Press Scan scene', icon='ERROR')
-                continue
-            col = box.column()
-            col.use_property_split = True
-            split = col.split(factor=0.4)
-            label = split.row()
-            label.alignment = 'RIGHT'
-            label.label(text='Shader')
-            draw_eye_shader(split, material_row)
-            col.prop(material_row, 'iris_image')
-            col.operator('sio_character.bake_iris', icon='RENDER_STILL').object_name = row.obj.name
-            if material_row.iris_image is None:
-                col.label(text='No iris texture: pick one or bake it', icon='ERROR')
+        no_iris = [row.obj.name for _, row, material_row in eyes
+                   if material_row is not None and material_row.iris_image is None]
+        if any(material_row is None for _, _, material_row in eyes):
+            layout.label(text='Press Scan scene', icon='ERROR')
+        elif no_iris:
+            layout.label(text=f'{", ".join(no_iris)}: no iris texture, pick or bake one in Advanced',
+                         icon='ERROR')
 
 
 class SCB_PT_eyes_advanced(_Panel, bpy.types.Panel):
-    """Per-eye settings that are measured or found by Scan and rarely need changing."""
+    """Per eye: iris texture and its bake, and what Scan found (bone, eyeball texture)."""
     bl_label = 'Advanced'
     bl_parent_id = 'SCB_PT_eyes'
     bl_options = {'DEFAULT_CLOSED'}
@@ -511,7 +504,11 @@ class SCB_PT_eyes_advanced(_Panel, bpy.types.Panel):
                 col.prop_search(row, 'eye_bone', settings.rig.data, 'bones')
             else:
                 col.prop(row, 'eye_bone')
-            if material_row is not None and material_row.shader == 'EYES':  # EyeRefract has none
+            if material_row is None:
+                continue
+            col.prop(material_row, 'iris_image')
+            col.operator('sio_character.bake_iris', icon='RENDER_STILL').object_name = row.obj.name
+            if material_row.shader == 'EYES':  # EyeRefract has none
                 col.prop(material_row, 'base_image', text='Eyeball texture')
                 if material_row.base_image is None:
                     col.prop(material_row, 'base_color', text='Eyeball colour')

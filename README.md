@@ -40,8 +40,9 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    with every bone of the rig, keeping renames already in it; edit the
    right-hand names. The folder button imports the `$RenameBone` lines of a
    `.qci` (e.g. `bip_ify.qci`) into the Text, skipping bones the rig doesn't
-   have; a rename from the file replaces the same bone's line. Press
-   **Scan scene**.
+   have. Names match in any case, as in studiomdl (`DEF-Head` renames
+   `DEF-head`); a line in the rig's own case wins. A rename from the file
+   replaces the same bone's line. Press **Scan scene**.
 2. **Models**: every mesh deformed by the rig, each as `$model` (always on),
    **$bodygroup** (switchable), **Eye** or **Skip**. *QC name* is a `$model`
    or Eye mesh's name in the QC and its mesh file name. A `$bodygroup` row
@@ -71,7 +72,9 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
 
    SFM also lists every `$model` (and each Eye) as a bodygroup with one
    choice: studiomdl makes each `$model` a bodypart, as in any compiled model.
-3. **Materials**: the VMT shader per material. The base texture and normal
+3. **Materials**: the VMT shader per material (VertexLitGeneric by default,
+   teeth included: SFM renders the Teeth shader broken, so it isn't offered).
+   The base texture and normal
    map are read from the material's Principled BSDF. A material with no
    texture gets a 32×32 texture of its base colour. VMTs and VTFs are named
    after the material: `<material>.vmt`, `<material>.vtf`, `<material>_n.vtf`.
@@ -79,8 +82,15 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
    colours, so only the first image is exported.
 4. **Eyes**: meshes made only of eye materials become **Eye** (a merged
    mesh mixing eye and other materials stays Skip). Each eye is its own
-   `$model` with an `eyeball`. The shader is **Eyes** (dx8, the default) or
-   **EyeRefract**; eye materials offer no other choice:
+   `$model` with an `eyeball`. The shader, one for both eyes, is **Eyes**
+   (dx8, the default) or **EyeRefract**; eye materials offer no other choice.
+   - Shared by both eyes, in the Eye position box: *Iris angle* (how far the
+     irises turn outward; Build gives the left eye the QC's negative sign),
+     *Diameter* (measured from the mesh) and *Iris size*, a percentage of the
+     measured or baked iris width (100%), which only sets how big the iris
+     texture is drawn; the width it gives is listed below it.
+   - Per eye, under **Advanced** (collapsed): *Bone* (the eye bone's parent,
+     usually the head), then:
    - *Iris texture*: the image found in the eye material, or **Bake from
      material**, which renders the eye straight from the front (the view
      Source projects onto the eye), so procedural and parallax irises work.
@@ -88,18 +98,12 @@ Open the **SFM Export** tab in the 3D Viewport sidebar (N).
      texture has no transparent area. It saves the file first, uses CPU
      Cycles in a temporary scene and doesn't change your mesh or material.
      It takes the colour from the material's Principled BSDF Base Color.
-   - *Eyeball colour/texture* (Eyes only, under **Advanced**): the rest of
-     the eye, white by default. EyeRefract has no base texture; its
-     `$eyeballradius` is set from the eye's diameter.
-   - Shared by both eyes, in the Eye position box: *Iris angle* (how far the
-     irises turn outward; Build gives the left eye the QC's negative sign),
-     *Diameter* (measured from the mesh) and *Iris size*, a percentage of the
-     measured or baked iris width (100%), which only sets how big the iris
-     texture is drawn; the width it gives is listed below it.
-   - **Advanced** (collapsed): each eye's *Bone* (the eye bone's parent,
-     usually the head) and eyeball texture. The eye's centre is the median of
-     its **selected vertices**, read before modifiers: select the eyeball's
-     vertices in Edit Mode and Build again to move it.
+   - *Eyeball colour/texture* (Eyes only): the rest of the eye, white by
+     default. EyeRefract has no base texture; its `$eyeballradius` is set
+     from the eye's diameter.
+   - The eye's centre is the median of its **selected vertices**, read
+     before modifiers: select the eyeball's vertices in Edit Mode and Build
+     again to move it.
    - SFM viewTarget: **Place eye position** spawns an empty between the eyes
      (parented to the head); move it where the viewTarget attachment belongs,
      usually the bridge of the nose, then **Store eye position** keeps the

@@ -93,6 +93,16 @@ class ScanTest(unittest.TestCase):
         self.assertIsNone(shirt.base_image)
         self.assertAlmostEqual(shirt.base_color[2], 0.6, places=5)
 
+    def test_teeth_get_vertexlitgeneric(self):
+        # Teeth is broken in SFM: never chosen, and a file that stored it gets VertexLitGeneric
+        teeth = bpy.data.materials.new('teeth_loona')
+        self.s['head'].data.materials.append(teeth)
+        scan_scene(self.scene)
+        self.assertEqual(self.material_row('teeth_loona').shader, 'VERTEXLIT')
+        self.material_row('teeth_loona')['shader'] = 1  # what an older file stored for Teeth
+        scan_scene(self.scene)
+        self.assertEqual(self.material_row('teeth_loona').shader, 'VERTEXLIT')
+
     def test_trace_base_image_and_solid(self):
         mats = self.s['materials']
         image, _, check = trace_base(mats['head'])
@@ -409,6 +419,15 @@ class EyeScanTest(unittest.TestCase):
         row.role, material.shader = 'SKIP', 'EYEREFRACT'
         row.role = 'EYE'
         self.assertEqual(material.shader, 'EYEREFRACT')  # an eye shader is kept
+
+    def test_one_shader_for_both_eyes(self):
+        self.settings.eyes_shader = 'EYEREFRACT'
+        self.assertEqual([self.material_row(name).shader for name in ('eyeball_l', 'eyeball_r')],
+                         ['EYEREFRACT', 'EYEREFRACT'])
+        self.assertEqual(self.settings.eyes_shader, 'EYEREFRACT')
+        self.settings.eyes_shader = 'EYES'
+        self.assertEqual([self.material_row(name).shader for name in ('eyeball_l', 'eyeball_r')],
+                         ['EYES', 'EYES'])
 
 
 if __name__ == '__main__':
