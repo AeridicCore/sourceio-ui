@@ -114,8 +114,7 @@ class SCB_UL_triggers(bpy.types.UIList):
         rig = context.scene.sio_character.rig
         shares = trigger_shares(data, rig) if rig is not None else None
         split = layout.split(factor=0.6)
-        op = split.operator('sio_character.helper_trigger', text=f'Trigger {index + 1}', emboss=False)
-        op.action, op.index = 'CLICK', index
+        split.label(text=f'Trigger {index + 1}')
         if shares is not None and index < len(shares):
             split.label(text=f'{shares[index]:.0%}', icon='KEYFRAME_HLT' if shares[index] else 'KEYFRAME')
 

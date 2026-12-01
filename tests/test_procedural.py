@@ -106,6 +106,13 @@ class ImportTest(ProceduralTest):
         self.assertTrue(close(np.ravel(got.rotation), np.ravel(want.rotation)))
         self.assertTrue(close(got.position, np.array(want.position) - want.basepos, places=3))
 
+    def test_vrd_line_has_no_float_noise(self):
+        procedural.import_vrd(self.settings, self.vrd())
+        # Trigger 1 leaves the helper at rest, which is unrotated in its parent: exact zeros.
+        self.assertTrue(self.settings.helpers[0].triggers[0].vrd_line.endswith(' 0 0 0 0 0 0'))
+        # Trigger 2 turns it 40 degrees about Y and moves it 0.01 m (0.3937 Source units) along Y.
+        self.assertTrue(self.settings.helpers[0].triggers[1].vrd_line.endswith(' 0 40 0 0 0.3937 0'))
+
     def test_import_keeps_helpers_on_their_rest_bones_when_basepos_differs(self):
         # A VRD written for slightly other proportions: offsets count from <basepos>, not the rig.
         text = re.sub(r'<basepos> (\S+) (\S+) (\S+)',
@@ -243,7 +250,8 @@ class PreviewTest(HelperRowsTest):
         self.assertEqual(tuple(self.row.triggers[1].helper_rotation), before)
 
     def click(self, index):
-        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='CLICK', index=index), {'FINISHED'})
+        """A click in the trigger list: it sets the list's active index."""
+        self.row.trigger_index = index
 
     def test_clicking_a_trigger_selects_it_without_posing(self):
         self.row.trigger_index = 0

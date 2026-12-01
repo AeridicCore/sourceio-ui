@@ -142,7 +142,8 @@ def pose_trigger(row, trigger, rig):
 
 
 def _vrd_number(value):
-    text = f'{value:.6f}'.rstrip('0').rstrip('.')
+    # 4 decimals: what Record keeps (0.0001 degrees); more digits are float noise.
+    text = f'{value:.4f}'.rstrip('0').rstrip('.')
     return '0' if text == '-0' else text
 
 
@@ -220,7 +221,7 @@ def import_vrd(settings, text):
                 # SourceIO counts positions from the rig's rest; here they count from <basepos>.
                 trigger.helper_location = _clean_location(
                     rest_rotation.T @ ((np.array(item.position) - item.basepos) / scale))
-            row.trigger_index = 0
+            row['trigger_index'] = 0  # item access: not a pick (see trigger_picked)
     return [recipe.bone for recipe in recipes], skipped
 
 
@@ -466,7 +467,7 @@ def mirror_helper(settings, row):
             trigger.control_rotation = (cx, -cy, -cz)
             trigger.helper_rotation = (hx, -hy, -hz)
             trigger.helper_location = (-lx, ly, lz)
-        target.trigger_index = selected
+        target['trigger_index'] = selected
     return bone
 
 
@@ -547,10 +548,7 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         ('RECORD', 'Record', 'Store the current pose of the control and helper bones in the '
                              'selected trigger. With Live preview on, select the helper in Pose '
                              'Mode first: the preview leaves the active helper to you'),
-        ('CLICK', 'Select', 'Select the trigger; double-click to pose its control and helper like '
-                            'it (their constraints are muted until Restore)'),
     ))
-    index: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def description(cls, context, properties):
@@ -563,8 +561,6 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}
-        if self.action == 'CLICK':
-            return self._click(context, settings, row)
         index = row.trigger_index
         has_trigger = 0 <= index < len(row.triggers)
         if self.action == 'ADD':
@@ -580,7 +576,7 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
                 trigger = row.triggers.add()
                 for name, value in zip(_TRIGGER_FIELDS, values):
                     setattr(trigger, name, value)
-            row.trigger_index = len(row.triggers) - 1
+            row['trigger_index'] = len(row.triggers) - 1
             auto_mirror(settings, row)
             return {'FINISHED'}
         if not has_trigger:
@@ -588,7 +584,7 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
             return {'CANCELLED'}
         if self.action == 'REMOVE':
             row.triggers.remove(index)
-            row.trigger_index = min(index, len(row.triggers) - 1)
+            row['trigger_index'] = min(index, len(row.triggers) - 1)
             auto_mirror(settings, row)
             return {'FINISHED'}
         rig = settings.rig
@@ -610,35 +606,31 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         auto_mirror(settings, row)
         return {'FINISHED'}
 
-    def _click(self, context, settings, row):
-        """Select the clicked trigger; a second click on it within the double-click time poses
-        its bones."""
-        global _last_click
-        if not 0 <= self.index < len(row.triggers):
-            return {'CANCELLED'}
-        row.trigger_index = self.index
-        key, now = (row.as_pointer(), self.index), time.monotonic()
-        double = context.preferences.inputs.mouse_double_click_time / 1000
-        if _last_click[0] != key or now - _last_click[1] > double:
-            _last_click = (key, now)
-            return {'FINISHED'}
-        _last_click = (None, 0.0)
-        rig = settings.rig
-        try:
-            if rig is None:
-                raise ValueError('Pick the rig in Model Setup first')
-            _helper_bones(row, rig)
-            mute_constraints(row, rig, (row.control_bone.strip(), row.bone.strip()))
-        except ValueError as exc:
-            self.report({'ERROR'}, str(exc))
-            return {'CANCELLED'}
-        pose_trigger(row, row.triggers[self.index], rig)
-        context.view_layer.update()
-        return {'FINISHED'}
+
+# (row pointer, trigger index) and time of the last trigger pick, for double clicks.
+_last_pick = (None, 0.0)
 
 
-# (row pointer, trigger index) and time of the last trigger click, for double clicks.
-_last_click = (None, 0.0)
+def trigger_picked(row, context):
+    """``trigger_index`` update (a click in the trigger list): a second click on the same
+    trigger within the double-click time poses its control and helper like it, muting their
+    constraints until Restore. Code that selects a trigger itself writes ``row['trigger_index']``,
+    which skips this."""
+    global _last_pick
+    key, now = (row.as_pointer(), row.trigger_index), time.monotonic()
+    if _last_pick[0] != key or now - _last_pick[1] > context.preferences.inputs.mouse_double_click_time / 1000:
+        _last_pick = (key, now)
+        return
+    _last_pick = (None, 0.0)
+    rig = row.id_data.sio_character.rig
+    if rig is None or not 0 <= row.trigger_index < len(row.triggers):
+        return
+    try:
+        _helper_bones(row, rig)
+        mute_constraints(row, rig, (row.control_bone.strip(), row.bone.strip()))
+    except ValueError:
+        return  # the panel shows what's wrong with the helper
+    pose_trigger(row, row.triggers[row.trigger_index], rig)
 
 
 class SCB_OT_ImportVrd(bpy.types.Operator, ImportHelper):

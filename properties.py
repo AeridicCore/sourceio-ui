@@ -191,6 +191,11 @@ def _vrd_line(trigger):
     return vrd_line(trigger)
 
 
+def _trigger_picked(row, context):
+    from .procedural import trigger_picked
+    trigger_picked(row, context)
+
+
 class SCB_HelperTrigger(bpy.types.PropertyGroup):
     """One VRD ``<trigger>`` as pose changes from rest (what pose bones show); see
     procedural.vrd_values for what it writes to the VRD. Edits are copied onto the opposite
@@ -227,7 +232,7 @@ class SCB_Helper(bpy.types.PropertyGroup):
         name='Control', description='Bone whose rotation, relative to its parent, selects the triggers',
         update=_helper_changed)
     triggers: CollectionProperty(type=SCB_HelperTrigger)
-    trigger_index: IntProperty()
+    trigger_index: IntProperty(update=_trigger_picked)
     # 'bone<TAB>constraint' lines of the constraints this add-on muted on muted_rig, so exactly
     # those are unmuted, whatever the Rig setting is by then.
     muted: StringProperty(options={'HIDDEN'})
