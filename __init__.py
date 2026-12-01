@@ -8,10 +8,10 @@ nodes by hand. Requires SourceIO (REDxEYE) to be installed and enabled.
 
 import bpy
 
-from . import build, eyes, procedural, properties, scan, ui
+from . import bake, build, eyes, procedural, properties, scan, ui
 
-classes = (*properties.classes, *scan.classes, *eyes.classes, *procedural.classes, *build.classes,
-           *ui.classes)
+classes = (*properties.classes, *scan.classes, *eyes.classes, *bake.classes, *procedural.classes,
+           *build.classes, *ui.classes)
 
 
 def register():

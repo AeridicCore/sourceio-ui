@@ -7,6 +7,7 @@ from pathlib import Path
 import bpy
 from bpy_extras.io_utils import ImportHelper
 
+from .bake import is_baked
 from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_controller_count,
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
@@ -458,8 +459,14 @@ class SCB_PT_materials(_Panel, bpy.types.Panel):
         if row.normal_image is not None:
             col.prop(row, 'flip_green')
         if row.needs_check:
-            col.label(text='Several images or colour changes: only the '
-                           'first image is exported', icon='ERROR')
+            baked = is_baked(row)
+            if baked:
+                col.label(text="Baked from the material's layers", icon='CHECKMARK')
+            else:
+                col.label(text='Several images or colour changes: only the '
+                               'first image is exported', icon='ERROR')
+            col.operator('sio_character.bake_material', text='Bake again' if baked else 'Bake textures',
+                         icon='RENDER_STILL').material_name = row.mat.name
 
 
 def _eye_rows(settings):

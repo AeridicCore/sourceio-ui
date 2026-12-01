@@ -1,0 +1,178 @@
+"""Layered material bake: base colour and normal as SFM should see them, nothing left behind."""
+
+import unittest
+
+import bpy
+
+from sourceio_ui.bake import bake_material
+from sourceio_ui.build import linear_to_srgb
+from sourceio_ui.scan import normal_layered, scan_scene, trace_base
+from sourceio_ui.tests import fixtures
+
+RED, BLUE = (1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)
+FLAT, TILTED = (0.5, 0.5, 1.0, 1.0), (0.75, 0.5, 0.933, 1.0)  # tangent-space normals (OpenGL)
+
+
+def solid(name, rgba, size=16, non_color=False):
+    image = bpy.data.images.new(name, size, size)
+    if non_color:
+        image.colorspace_settings.name = 'Non-Color'
+    image.pixels.foreach_set(list(rgba) * size * size)
+    return image
+
+
+def mixed(tree, first, second):
+    """Two images mixed half and half: the "several images" a layer stack makes."""
+    mix = tree.nodes.new('ShaderNodeMix')
+    mix.data_type, mix.inputs['Factor'].default_value = 'RGBA', 0.5
+    for image, socket in ((first, mix.inputs['A']), (second, mix.inputs['B'])):
+        tex = tree.nodes.new('ShaderNodeTexImage')
+        tex.image = image
+        tree.links.new(tex.outputs['Color'], socket)
+    return mix.outputs['Result']
+
+
+def layered_material(name, normal=True):
+    """Base Color: red and blue mixed. Normal (optional): two tilted normal maps mixed (still tilted)."""
+    material = bpy.data.materials.new(name)
+    tree, principled = material.node_tree, fixtures.principled(material)
+    tree.links.new(mixed(tree, solid(f'{name}_red', RED), solid(f'{name}_blue', BLUE, size=32)),
+                   principled.inputs['Base Color'])
+    if normal:
+        normal_map = tree.nodes.new('ShaderNodeNormalMap')
+        tree.links.new(mixed(tree, solid(f'{name}_tilt', TILTED, non_color=True),
+                             solid(f'{name}_tilt2', TILTED, non_color=True)), normal_map.inputs['Color'])
+        tree.links.new(normal_map.outputs['Normal'], principled.inputs['Normal'])
+    return material
+
+
+def quad(name, rig, material, uv=True):
+    """Unit quad in the XY plane whose UVs fill the texture (U along X, V along Y)."""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+    if uv:
+        layer = mesh.uv_layers.new(name='UVMap')
+        for loop, co in zip(layer.data, ((0, 0), (1, 0), (1, 1), (0, 1))):
+            loop.uv = co
+    mesh.materials.append(material)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.parent = rig
+    obj.modifiers.new('Armature', 'ARMATURE').object = rig
+    return obj
+
+
+def texel(image, x, y):
+    width = image.size[0]
+    start = (y * width + x) * 4
+    return tuple(image.pixels[start:start + 4])
+
+
+class LayeredScanTest(unittest.TestCase):
+    def setUp(self):
+        fixtures.make_scene()
+
+    def test_layered_normal_is_flagged_like_layered_colour(self):
+        material = fixtures.image_material('plain_base')
+        tree, principled = material.node_tree, fixtures.principled(material)
+        normal_map = tree.nodes.new('ShaderNodeNormalMap')
+        tree.links.new(mixed(tree, solid('a', FLAT), solid('b', FLAT)), normal_map.inputs['Color'])
+        tree.links.new(normal_map.outputs['Normal'], principled.inputs['Normal'])
+        self.assertFalse(trace_base(material)[2])
+        self.assertTrue(normal_layered(material))
+
+    def test_a_plain_normal_map_is_not_layered(self):
+        material = fixtures.image_material('plain')
+        fixtures.add_normal(material, 'plain_Normal.png')
+        self.assertFalse(normal_layered(material))
+        fixtures.add_normal(fixtures.image_material('dx'), 'dx_Normal.png', directx_nodes=True)
+        self.assertFalse(normal_layered(bpy.data.materials['dx']))
+
+
+class BakeMaterialTest(unittest.TestCase):
+    def setUp(self):
+        self.s = fixtures.make_scene()
+        self.material = layered_material('skin')
+        self.obj = quad('ReVAmped_skin_x', self.s['rig'], self.material)
+        # A rig widget carrying the material: not exported, and without UVs it can't be baked.
+        quad('WGT-skin', self.s['rig'], self.material, uv=False)
+        self.scene = bpy.context.scene
+        scan_scene(self.scene)
+        self.settings = self.scene.sio_character
+        next(r for r in self.settings.meshes if r.obj.name == 'WGT-skin').role = 'SKIP'
+        self.row = next(r for r in self.settings.materials if r.mat == self.material)
+
+    def test_layered_material_is_flagged(self):
+        self.assertTrue(self.row.needs_check)
+
+    def test_bakes_the_layered_colour_and_normal_onto_the_row(self):
+        bake_material(self.scene, self.row)
+        base, normal = self.row.base_image, self.row.normal_image
+        self.assertEqual((base.name, normal.name), ('skin_baked', 'skin_baked_n'))
+        self.assertEqual(tuple(base.size), (32, 32))  # the largest layer
+        self.assertTrue(base.packed_file and normal.packed_file)
+        self.assertEqual(normal.colorspace_settings.name, 'Non-Color')
+        self.assertTrue(self.row.flip_green)  # Blender bakes OpenGL normals
+        want = (linear_to_srgb(0.5), 0.0, linear_to_srgb(0.5))
+        for got, expected in zip(texel(base, 16, 16), want):
+            self.assertAlmostEqual(got, expected, delta=3 / 255)
+        for got, expected in zip(texel(normal, 8, 8), TILTED[:3]):
+            self.assertAlmostEqual(got, expected, delta=4 / 255)
+
+    def test_bakes_only_the_layered_channels(self):
+        material = layered_material('cloth', normal=False)
+        fixtures.add_normal(material, 'cloth_Normal.png')
+        quad('ReVAmped_cloth_x', self.s['rig'], material)
+        scan_scene(self.scene)
+        row = next(r for r in self.settings.materials if r.mat == material)
+        plain_normal = row.normal_image
+        bake_material(self.scene, row)
+        self.assertEqual(row.base_image.name, 'cloth_baked')
+        self.assertIs(row.normal_image, plain_normal)
+
+    def test_leaves_the_users_data_untouched(self):
+        rig = self.s['rig']
+        rig.data.pose_position = 'POSE'
+        tree = self.material.node_tree
+        before = (len(tree.nodes), len(tree.links), len(bpy.data.objects), len(bpy.data.meshes),
+                  len(bpy.data.materials), len(bpy.data.scenes), self.scene.render.engine,
+                  [slot.material for slot in self.obj.material_slots])
+        bpy.context.view_layer.objects.active = self.s['body']
+        bake_material(self.scene, self.row)
+        after = (len(tree.nodes), len(tree.links), len(bpy.data.objects), len(bpy.data.meshes),
+                 len(bpy.data.materials), len(bpy.data.scenes), self.scene.render.engine,
+                 [slot.material for slot in self.obj.material_slots])
+        self.assertEqual(before, after)
+        self.assertEqual(rig.data.pose_position, 'POSE')
+        self.assertEqual(bpy.context.view_layer.objects.active, self.s['body'])
+
+    def test_rebake_reuses_its_images(self):
+        bake_material(self.scene, self.row)
+        first = (self.row.base_image, self.row.normal_image)
+        bake_material(self.scene, self.row)
+        self.assertEqual((self.row.base_image, self.row.normal_image), first)
+
+    def test_skips_meshes_that_only_have_the_material_in_an_unused_slot(self):
+        other = quad('ReVAmped_other_x', self.s['rig'], fixtures.color_material('other', BLUE))
+        other.data.materials.append(self.material)  # a slot no face uses, as on Sekhmet's hair
+        scan_scene(self.scene)
+        bake_material(self.scene, self.row)
+        self.assertEqual(self.row.base_image.name, 'skin_baked')
+
+    def test_never_overwrites_a_users_image(self):
+        own = bpy.data.images.new('skin_baked', 8, 8)
+        self.row.base_image = own
+        bake_material(self.scene, self.row)
+        self.assertIsNot(self.row.base_image, own)
+        self.assertEqual(tuple(own.size), (8, 8))
+
+    def test_refuses_an_exported_mesh_without_uvs(self):
+        quad('ReVAmped_skin_nouv', self.s['rig'], self.material, uv=False)
+        scan_scene(self.scene)
+        with self.assertRaisesRegex(RuntimeError, 'ReVAmped_skin_nouv has no UV map'):
+            bake_material(self.scene, self.row)
+        self.assertNotIn('skin_baked', bpy.data.images)
+
+
+if __name__ == '__main__':
+    unittest.main()

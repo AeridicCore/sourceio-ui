@@ -155,8 +155,8 @@ class SCB_MaterialRow(bpy.types.PropertyGroup):
         description='Convert an OpenGL (Blender) normal map to DirectX (Source)')
     needs_check: BoolProperty(
         name='Check texture',
-        description='The material mixes several images or adjusts colours; '
-                    'only the first image is exported')
+        description='The base colour or normal mixes several images or adjusts them; '
+                    'only the first image is exported unless the material is baked')
     iris_image: PointerProperty(
         name='Iris texture', type=bpy.types.Image,
         description='Front view of the iris (Eyes shader); bake it from the material if '

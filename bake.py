@@ -1,0 +1,196 @@
+"""Layered material textures (Ucupaint and other node stacks) baked into the images the export uses.
+
+The export takes one image per channel; a material made of layers has many. Baking renders the
+material's own result into one image per layered channel: Base Color through an emission copy of
+the material (exact colour, as the iris bake does) and the normal as a tangent-space Normal bake.
+Everything runs on temporary copies in a temporary scene, so the user's data is unchanged.
+"""
+
+import bmesh
+import bpy
+import numpy as np
+
+from .eyes import _emit_base_colour, _rest_pose
+from .scan import _images, _principled, _upstream, normal_layered, trace_base
+
+#: Custom property marking images this add-on baked (the only ones it rewrites).
+BAKE_TAG = 'sio_bake'
+#: Bake size when no image feeds the channel (colour nodes only).
+DEFAULT_SIZE = 1024
+
+
+def _channel_size(material, socket_name):
+    """Largest image feeding the Principled input ``socket_name``, else :data:`DEFAULT_SIZE`."""
+    images = _images(_upstream(_principled(material).inputs[socket_name]))
+    return max((max(image.size) for image in images), default=0) or DEFAULT_SIZE
+
+
+def _bake_image(current, name, size, non_color):
+    """``current`` when this add-on baked it (resized to ``size``), else a new image; never the
+    user's. Returns ``(image, created)``."""
+    if current is not None and current.get(BAKE_TAG):
+        if tuple(current.size) != (size, size):
+            current.scale(size, size)
+        return current, False
+    image = bpy.data.images.new(name, size, size)
+    image[BAKE_TAG] = True
+    if non_color:
+        image.colorspace_settings.name = 'Non-Color'
+    return image, True
+
+
+def _uses(obj, material):
+    """Some face of ``obj`` has ``material`` (a slot alone doesn't count)."""
+    slots = [index for index, slot in enumerate(obj.material_slots) if slot.material == material]
+    if not slots:
+        return False
+    indices = np.empty(len(obj.data.polygons), dtype=np.int32)
+    obj.data.polygons.foreach_get('material_index', indices)
+    return bool(np.isin(indices, slots).any())
+
+
+def _exported_users(settings, material):
+    """Exported meshes (role not Skip) with faces using ``material``; raises ``RuntimeError``
+    without one or for one without UVs."""
+    objects = [row.obj for row in settings.meshes
+               if row.obj is not None and row.role != 'SKIP' and _uses(row.obj, material)]
+    if not objects:
+        raise RuntimeError(f'No exported mesh uses {material.name}')
+    for obj in objects:
+        if not obj.data.uv_layers:
+            raise RuntimeError(f'{obj.name} has no UV map to bake {material.name} into')
+    return objects
+
+
+def _material_faces(obj, mesh, material):
+    """Reduce ``mesh`` (a copy of ``obj``) to the faces with ``material``, all on slot 0."""
+    keep = {index for index, slot in enumerate(obj.material_slots) if slot.material == material}
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.delete(bm, geom=[face for face in bm.faces if face.material_index not in keep],
+                     context='FACES')
+    for face in bm.faces:
+        face.material_index = 0
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.materials.clear()
+
+
+def _bake(scene, objects, material, image, kind):
+    """Cycles-bake ``kind`` of ``material`` (a temporary copy) on ``objects`` into ``image``."""
+    node = material.node_tree.nodes.new('ShaderNodeTexImage')
+    node.image = image
+    material.node_tree.nodes.active = node
+    for obj in objects:
+        if obj.data.materials:
+            obj.data.materials[0] = material
+        else:
+            obj.data.materials.append(material)
+    view_layer = scene.view_layers[0]
+    with bpy.context.temp_override(scene=scene, view_layer=view_layer, object=objects[0],
+                                   active_object=objects[0], selected_objects=objects,
+                                   selected_editable_objects=objects):
+        bpy.ops.object.bake(type=kind, margin=max(2, image.size[0] // 128), use_clear=True,
+                            target='IMAGE_TEXTURES')
+
+
+def bake_material(scene, row):
+    """Bake the layered channels of a material row and make them its textures.
+
+    Base Color when it is layered (``trace_base``), the normal when it is layered
+    (:func:`scan.normal_layered`; Blender bakes OpenGL normals, so Flip green is turned on). Bakes
+    on the exported meshes using the material, at rest pose with modifiers applied, into packed
+    images ``<material>_baked`` / ``<material>_baked_n`` sized like the largest layer. Raises
+    ``RuntimeError`` without a mesh to bake on; nothing is left behind on failure.
+    """
+    settings, material = scene.sio_character, row.mat
+    base, normal = trace_base(material)[2], normal_layered(material)
+    if not (base or normal):
+        raise RuntimeError(f'{material.name} has no layered colour or normal to bake')
+    objects = _exported_users(settings, material)
+    created, meshes, temp_objects, copies = [], [], [], []
+    bake_scene = None
+    try:
+        with _rest_pose(settings.rig):
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            for obj in objects:
+                meshes.append(bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph)))
+                _material_faces(obj, meshes[-1], material)
+        bake_scene = bpy.data.scenes.new('sio_material_bake')
+        bake_scene.render.engine = 'CYCLES'
+        bake_scene.cycles.samples = 1
+        bake_scene.cycles.device = scene.cycles.device
+        for obj, mesh in zip(objects, meshes):
+            temp = bpy.data.objects.new(f'sio_bake_{obj.name}', mesh)
+            temp.matrix_world = obj.matrix_world
+            bake_scene.collection.objects.link(temp)
+            temp_objects.append(temp)
+        if base:
+            image, new = _bake_image(row.base_image, f'{material.name}_baked',
+                                     _channel_size(material, 'Base Color'), non_color=False)
+            created += [image] if new else []
+            copies.append(material.copy())
+            _emit_base_colour(copies[-1])
+            _bake(bake_scene, temp_objects, copies[-1], image, 'EMIT')
+            base = image
+        if normal:
+            image, new = _bake_image(row.normal_image, f'{material.name}_baked_n',
+                                     _channel_size(material, 'Normal'), non_color=True)
+            created += [image] if new else []
+            copies.append(material.copy())
+            _bake(bake_scene, temp_objects, copies[-1], image, 'NORMAL')
+            normal = image
+    except Exception:
+        for image in created:
+            bpy.data.images.remove(image)
+        raise
+    finally:
+        if bake_scene is not None:
+            bpy.data.scenes.remove(bake_scene)
+        for temp in temp_objects:
+            bpy.data.objects.remove(temp)
+        for mesh in meshes:
+            bpy.data.meshes.remove(mesh)
+        for copy in copies:
+            bpy.data.materials.remove(copy)
+    if base:
+        base.pack()
+        row.base_image = base
+    if normal:
+        normal.pack()
+        row.normal_image, row.flip_green = normal, True
+
+
+def is_baked(row):
+    """The row's textures come from :func:`bake_material`."""
+    return any(image is not None and image.get(BAKE_TAG) for image in (row.base_image, row.normal_image))
+
+
+class SCB_OT_BakeMaterial(bpy.types.Operator):
+    """Bake the material's layered colour and normal into the textures the export uses
+    (saves the file first; press again after editing the layers)"""
+    bl_idname = 'sio_character.bake_material'
+    bl_label = 'Bake textures'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    material_name: bpy.props.StringProperty()
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        row = next((r for r in settings.materials if r.mat is not None and r.mat.name == self.material_name),
+                   None)
+        if row is None:
+            self.report({'ERROR'}, f'{self.material_name}: no such material row')
+            return {'CANCELLED'}
+        if bpy.data.filepath:
+            bpy.ops.wm.save_mainfile()  # baking runs Cycles: keep the work safe
+        try:
+            bake_material(context.scene, row)
+        except Exception as exc:  # report any failure in the UI; the bake cleans up after itself
+            self.report({'ERROR'}, f'Bake failed: {exc}')
+            return {'CANCELLED'}
+        self.report({'INFO'}, f'Baked {row.mat.name}')
+        return {'FINISHED'}
+
+
+classes = (SCB_OT_BakeMaterial,)

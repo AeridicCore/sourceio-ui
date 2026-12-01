@@ -149,8 +149,22 @@ Files are named after the material, in `materials/<material folder>/`:
 `<material>.vmt`, `<material>.vtf`, `<material>_n.vtf` (normal map),
 `<material>_iris.vtf` (eyes).
 
-A warning icon means the material's colour is not a single plain image
-(several images, colour adjustments): only the first image is exported.
+A warning icon means the material's colour or normal is not a single plain
+image (several images, colour adjustments, Bump nodes), as with Ucupaint and
+other layered setups: only the first image is exported. Under the warning,
+**Bake textures** bakes what Blender shows into the textures the export uses:
+
+- Only the layered channels: the base colour (exactly the Principled Base
+  Color) and the normal (tangent space; *Flip green* is turned on).
+- On the exported meshes that use the material, at rest pose, in their
+  active UV map. A mesh that lists the material without using it is left out;
+  an exported mesh using it without UVs stops the bake.
+- At the size of the largest image in that channel (1024 without one), into
+  packed images `<material>_baked` and `<material>_baked_n` that become the
+  material's Base texture and Normal map.
+- The .blend is saved first. Your objects and materials are not changed.
+
+Press **Bake again** after editing the layers; it reuses its images.
 
 ### Eyes
 

@@ -83,7 +83,9 @@ def _principled(material):
 
 
 def _images(nodes):
-    return [n.image for n in nodes if n.type == 'TEX_IMAGE' and n.image is not None]
+    """Distinct images of the Image Texture nodes, in the order first reached (Separate/Combine
+    Color reaches the same image once per channel)."""
+    return list(dict.fromkeys(n.image for n in nodes if n.type == 'TEX_IMAGE' and n.image is not None))
 
 
 def trace_base(material):
@@ -121,6 +123,16 @@ def trace_normal(material):
     directx = ({'SEPARATE_COLOR', 'COMBINE_COLOR'} <= types
                or 'directx' in images[0].name.lower())
     return images[0], not directx
+
+
+def normal_layered(material):
+    """The normal is more than one normal map image: several images, colour or Bump nodes, or
+    a linked normal without an image, so the exported normal map can't match Blender."""
+    principled = _principled(material)
+    if principled is None or not principled.inputs['Normal'].is_linked:
+        return False
+    nodes = list(_upstream(principled.inputs['Normal']))
+    return len(_images(nodes)) != 1 or any(n.type in _ADJUSTING or n.type == 'BUMP' for n in nodes)
 
 
 def _default_roles(objects):
@@ -272,6 +284,7 @@ def scan_scene(scene):
         row = settings.materials.add()
         row.mat = material
         row.base_image, row.base_color, row.needs_check = trace_base(material)
+        row.needs_check |= normal_layered(material)
         row.normal_image, row.flip_green = trace_normal(material)
         row.shader = _default_shader(material)  # after tracing: Eyes moves the image to iris
 
