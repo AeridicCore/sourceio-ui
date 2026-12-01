@@ -11,7 +11,7 @@ from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_con
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
-from .procedural import active_helper, posed_by_hand, preview_shares, trigger_shares
+from .procedural import active_helper, posed_by_hand, preview_shares, trigger_shares, vrd_line
 from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
                    split_into_own_bodygroup, unique_bodygroup_name)
 
@@ -650,9 +650,7 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
         col.use_property_decorate = False
         for name in ('control_rotation', 'helper_rotation', 'helper_location', 'tolerance'):
             col.prop(trigger, name)
-        line = layout.row()
-        line.label(text='', icon='INFO')
-        line.prop(trigger, 'vrd_line', text='')
+        layout.label(text=vrd_line(trigger), icon='INFO')
 
 
 class SCB_PT_build(_Panel, bpy.types.Panel):

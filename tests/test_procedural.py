@@ -96,7 +96,7 @@ class ImportTest(ProceduralTest):
     def test_vrd_line_reads_like_the_file(self):
         text = self.vrd()
         procedural.import_vrd(self.settings, text)
-        line = self.settings.helpers[0].triggers[1].vrd_line
+        line = procedural.vrd_line(self.settings.helpers[0].triggers[1])
         self.assertRegex(line, r'^<trigger> 90( -?\d+(\.\d+)?){9}$')
         self.assertNotRegex(line, r' -0( |$)')
         (parsed,) = parse_vrd(f'<helper> a b c d\n<basepos> 0 0 0\n{line}\n')
@@ -109,9 +109,9 @@ class ImportTest(ProceduralTest):
     def test_vrd_line_has_no_float_noise(self):
         procedural.import_vrd(self.settings, self.vrd())
         # Trigger 1 leaves the helper at rest, which is unrotated in its parent: exact zeros.
-        self.assertTrue(self.settings.helpers[0].triggers[0].vrd_line.endswith(' 0 0 0 0 0 0'))
+        self.assertTrue(procedural.vrd_line(self.settings.helpers[0].triggers[0]).endswith(' 0 0 0 0 0 0'))
         # Trigger 2 turns it 40 degrees about Y and moves it 0.01 m (0.3937 Source units) along Y.
-        self.assertTrue(self.settings.helpers[0].triggers[1].vrd_line.endswith(' 0 40 0 0 0.3937 0'))
+        self.assertTrue(procedural.vrd_line(self.settings.helpers[0].triggers[1]).endswith(' 0 40 0 0 0.3937 0'))
 
     def test_import_keeps_helpers_on_their_rest_bones_when_basepos_differs(self):
         # A VRD written for slightly other proportions: offsets count from <basepos>, not the rig.

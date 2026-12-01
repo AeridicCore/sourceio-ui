@@ -186,11 +186,6 @@ def _helper_changed(row, _context):
     auto_mirror(row.id_data.sio_character, row)
 
 
-def _vrd_line(trigger):
-    from .procedural import vrd_line
-    return vrd_line(trigger)
-
-
 def _trigger_picked(row, context):
     from .procedural import trigger_picked
     trigger_picked(row, context)
@@ -215,8 +210,6 @@ class SCB_HelperTrigger(bpy.types.PropertyGroup):
         name='Helper location', size=3, subtype='TRANSLATION', update=_trigger_changed,
         description='Helper bone location relative to its rest pose, in its rest bone space, '
                     'at this trigger')
-    vrd_line: StringProperty(
-        name='VRD line', get=lambda self: _vrd_line(self), description='<trigger> line')
 
 
 def _helper_preview_changed(_settings, context):
