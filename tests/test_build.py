@@ -13,13 +13,13 @@ from mathutils import Matrix, Vector
 
 from SourceIO.blender_bindings.ui.export_nodes.build_graph import export_plan, plan_model
 from SourceIO.library.utils import datamodel_v2
-from sourceio_character_builder.build import (OUTPUT_NODE_NAME, apply_output_settings,
+from sourceio_ui.build import (OUTPUT_NODE_NAME, apply_output_settings,
                                               build_tree, flex_controller_count, linear_to_srgb)
-from sourceio_character_builder.eyes import centred_pupil_angle, eyes_centred_pupil_angle
-from sourceio_character_builder.flex_plan import PlanError, plan_flex
-from sourceio_character_builder.model_plan import vmt_path
-from sourceio_character_builder.scan import mesh_shapes, scan_scene
-from sourceio_character_builder.tests import fixtures
+from sourceio_ui.eyes import centred_pupil_angle, eyes_centred_pupil_angle
+from sourceio_ui.flex_plan import PlanError, plan_flex
+from sourceio_ui.model_plan import vmt_path
+from sourceio_ui.scan import mesh_shapes, scan_scene
+from sourceio_ui.tests import fixtures
 
 
 def nodes_of(tree, bl_idname):

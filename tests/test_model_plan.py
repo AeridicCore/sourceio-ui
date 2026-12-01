@@ -2,8 +2,8 @@
 
 import unittest
 
-from sourceio_character_builder.flex_plan import PlanError
-from sourceio_character_builder.model_plan import (
+from sourceio_ui.flex_plan import PlanError
+from sourceio_ui.model_plan import (
     MeshRow, default_entry_name, resolve_parts, vmt_path, vtf_path)
 
 

@@ -6,9 +6,9 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-from sourceio_character_builder.eyes import (
+from sourceio_ui.eyes import (
     eye_bone, eye_centre, eye_diameter, eye_side, front_uv, iris_coverage)
-from sourceio_character_builder.tests import fixtures
+from sourceio_ui.tests import fixtures
 
 CENTRE_L = fixtures.EYE_CENTRES['L']
 

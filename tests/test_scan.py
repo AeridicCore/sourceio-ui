@@ -4,9 +4,9 @@ import unittest
 
 import bpy
 
-from sourceio_character_builder.scan import (
+from sourceio_ui.scan import (
     mesh_shapes, scan_scene, trace_base, trace_normal)
-from sourceio_character_builder.tests import fixtures
+from sourceio_ui.tests import fixtures
 
 
 class ScanTest(unittest.TestCase):

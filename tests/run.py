@@ -26,10 +26,10 @@ repo = tests_dir.parent
 sys.path[:0] = [str(sandbox), str(repo.parent)]
 
 import SourceIO  # noqa: E402
-import sourceio_character_builder  # noqa: E402
+import sourceio_ui  # noqa: E402
 
 SourceIO.register()
-sourceio_character_builder.register()
+sourceio_ui.register()
 
 suite = unittest.defaultTestLoader.discover(str(tests_dir), pattern=pattern,
                                              top_level_dir=str(repo.parent))

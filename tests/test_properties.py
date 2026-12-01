@@ -2,7 +2,7 @@
 
 import unittest
 
-from sourceio_character_builder.properties import SCB_MaterialRow, SCB_MeshRow
+from sourceio_ui.properties import SCB_MaterialRow, SCB_MeshRow
 
 
 def numbers(cls, prop):

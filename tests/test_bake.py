@@ -4,10 +4,10 @@ import unittest
 
 import bpy
 
-from sourceio_character_builder.build import linear_to_srgb
-from sourceio_character_builder.eyes import bake_iris
-from sourceio_character_builder.scan import scan_scene
-from sourceio_character_builder.tests import fixtures
+from sourceio_ui.build import linear_to_srgb
+from sourceio_ui.eyes import bake_iris
+from sourceio_ui.scan import scan_scene
+from sourceio_ui.tests import fixtures
 
 RED = (0.8, 0.1, 0.1, 1.0)
 

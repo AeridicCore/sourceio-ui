@@ -22,18 +22,18 @@ sys.path[:0] = [str(sandbox), str(Path(__file__).resolve().parents[2])]
 
 import bpy  # noqa: E402
 import SourceIO  # noqa: E402
-import sourceio_character_builder as scb  # noqa: E402
+import sourceio_ui as scb  # noqa: E402
 
 SourceIO.register()
 scb.register()
 
 from SourceIO.blender_bindings.ui.export_nodes.build_graph import (  # noqa: E402
     compile_plan, export_plan, plan_model)
-from sourceio_character_builder.build import (  # noqa: E402
+from sourceio_ui.build import (  # noqa: E402
     OUTPUT_NODE_NAME, build_tree, flex_controller_count)
-from sourceio_character_builder.flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, plan_flex  # noqa: E402
-from sourceio_character_builder.eyes import bake_iris, eye_centre  # noqa: E402
-from sourceio_character_builder.scan import mesh_shapes, scan_scene  # noqa: E402
+from sourceio_ui.flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, plan_flex  # noqa: E402
+from sourceio_ui.eyes import bake_iris, eye_centre  # noqa: E402
+from sourceio_ui.scan import mesh_shapes, scan_scene  # noqa: E402
 from SourceIO.library.models.mdl.v44.mdl_file import MdlV44  # noqa: E402
 from SourceIO.library.utils import FileBuffer  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402

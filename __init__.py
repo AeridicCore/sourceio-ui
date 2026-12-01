@@ -1,4 +1,4 @@
-"""SourceIO Character Builder.
+"""SourceIO UI.
 
 Scans a rigged character scene into editable lists (meshes, materials,
 flexes) and builds a SourceIO "model definition" node tree from them, so a

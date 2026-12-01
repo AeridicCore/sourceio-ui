@@ -2,7 +2,7 @@
 
 import unittest
 
-from sourceio_character_builder.flex_plan import (
+from sourceio_ui.flex_plan import (
     Controller, CorrectiveRule, MeshShapes, PlanError, ShapeRule,
     SidedRule, StereoRule, plan_flex)
 

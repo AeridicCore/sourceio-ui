@@ -1,4 +1,4 @@
-# SourceIO Character Builder
+# SourceIO UI
 
 A Blender 5.2 extension that sets up [SourceIO](https://github.com/REDxEYE/SourceIO)'s
 Source 1 export nodes for a rigged character, so it can be compiled for
