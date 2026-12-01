@@ -1,5 +1,6 @@
 """Procedural Bones panel: VRD import, constraint muting, live preview, trigger capture, Build."""
 
+import re
 import tempfile
 import unittest
 from math import radians
@@ -10,7 +11,7 @@ import numpy as np
 from mathutils import Euler, Matrix
 
 from SourceIO.blender_bindings.source1.model_export.procedural_bones import (
-    HelperBoneRecipe, HelperTriggerRecipe, render_vrd)
+    HelperBoneRecipe, HelperTriggerRecipe, euler_matrix, parse_vrd, render_vrd)
 from SourceIO.blender_bindings.ui.export_nodes.build_graph import plan_model
 from SourceIO.blender_bindings.ui.export_nodes.nodes.procedural_bone_nodes import armature_rest_bones
 from sourceio_ui import procedural
@@ -69,18 +70,30 @@ class ProceduralTest(unittest.TestCase):
 
 
 class ImportTest(ProceduralTest):
-    def test_import_converts_source_units_and_skips_unknown_bones(self):
-        imported, skipped = procedural.import_vrd(self.settings, self.vrd())
+    def test_import_keeps_the_vrd_angles_and_offsets_in_blender_units(self):
+        text = self.vrd()
+        imported, skipped = procedural.import_vrd(self.settings, text)
         self.assertEqual(imported, ['DEF-forearm.R.001'])
         self.assertEqual(skipped, ['DEF-RightHam.001'])
         (row,) = self.settings.helpers
         self.assertEqual((row.bone, row.control_bone), ('DEF-forearm.R.001', 'DEF-hand.R'))
+        source = parse_vrd(text)[0].triggers
         self.assertEqual(len(row.triggers), 2)
-        for trigger, want in zip(row.triggers, FOREARM.triggers):
+        for trigger, vrd_trigger, want in zip(row.triggers, source, FOREARM.triggers):
             self.assertAlmostEqual(trigger.tolerance, want.tolerance, places=4)
-            self.assertTrue(close(trigger.control_rotation, want.control_rotation))
-            self.assertTrue(close(trigger.helper_rotation, want.helper_rotation))
-            self.assertTrue(close(trigger.helper_location, want.helper_location, places=5))
+            # The VRD's own numbers: the control's rotation relative to its parent.
+            self.assertTrue(close(np.degrees(trigger.control_rotation), vrd_trigger.trigger, places=3))
+        # The helper's rest is unrotated in its parent, so its VRD angles are the pose rotations.
+        self.assertTrue(close(row.triggers[1].helper_rotation, (0, radians(40), 0)))
+        self.assertTrue(close(row.triggers[0].helper_location, (0, 0, 0), places=6))
+        self.assertTrue(close(row.triggers[1].helper_location, (0, 0.01, 0), places=5))
+
+    def test_import_keeps_helpers_on_their_rest_bones_when_basepos_differs(self):
+        # A VRD written for slightly other proportions: offsets count from <basepos>, not the rig.
+        text = re.sub(r'<basepos> (\S+) (\S+) (\S+)',
+                      lambda m: f'<basepos> {m[1]} {float(m[2]) + 0.2} {m[3]}', self.vrd(), count=1)
+        procedural.import_vrd(self.settings, text)
+        self.assertTrue(close(self.settings.helpers[0].triggers[0].helper_location, (0, 0, 0), places=6))
 
     def test_import_reads_blender_bone_names(self):
         imported, _ = procedural.import_vrd(self.settings, self.vrd(renames=False))
@@ -145,8 +158,10 @@ class PreviewTest(ProceduralTest):
         self.twist_hand(80)
         self.assertEqual(bpy.ops.sio_character.helper_trigger(action='ADD'), {'FINISHED'})
         trigger = self.row.triggers[-1]
-        self.assertTrue(close(trigger.control_rotation, (0, radians(80), 0)))
+        want = self.rest_local('DEF-hand.R').to_3x3() @ Euler((0, radians(80), 0)).to_matrix()
+        self.assertTrue(close(np.ravel(Euler(trigger.control_rotation).to_matrix()), np.ravel(want)))
         self.assertTrue(close(trigger.helper_rotation, (0, radians(40), 0)))
+        self.assertTrue(close(trigger.helper_location, (0, 0, 0), places=6))
         self.assertEqual(trigger.tolerance, 45.0)  # the previous trigger's
 
     def test_add_trigger_is_refused_during_live_preview(self):
@@ -226,9 +241,14 @@ class BuildHelperTest(ProceduralTest):
         plan = plan_model(output)
         self.assertIn('$proceduralbones', plan.qc_text)
         vrd = next(data for path, data in plan.assets if path.suffix == '.vrd').decode()
-        want = render_vrd(tuple(row.recipe() for row in self.settings.helpers),
-                          armature_rest_bones(self.rig), self.renames, output.model_scale)
-        self.assertEqual(vrd, want)
+        # The imported helpers come back out as the VRD they were read from.
+        source = parse_vrd(self.vrd((UPPER_ARM, FOREARM)))[:2]
+        for built, original in zip(parse_vrd(vrd), source):
+            for got, want in zip(built.triggers, original.triggers):
+                self.assertTrue(close(np.ravel(euler_matrix(np.radians(got.trigger))),
+                                      np.ravel(euler_matrix(np.radians(want.trigger)))))
+                self.assertTrue(close(np.ravel(got.rotation), np.ravel(want.rotation)))
+                self.assertTrue(close(got.position, want.position, places=3))
         self.assertIn('<helper> hlp_forearm_R bip_lowerArm_R bip_lowerArm_R bip_hand_R', vrd)
 
     def test_build_refuses_dotted_exported_names_before_writing(self):

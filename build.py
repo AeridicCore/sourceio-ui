@@ -12,7 +12,7 @@ from .eyes import eye_centre, eye_side, holds_both_eyes, pupil_pivot, temporal_a
 from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
 from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
-from .procedural import bone_names, rest_bones
+from .procedural import bone_names, helper_recipe, rest_bones
 from .properties import SHADER_NODE
 from .scan import mesh_shapes
 from .sourceio_api import sourceio_module
@@ -283,29 +283,29 @@ def _check_bone_table(table):
         raise PlanError(f'Bone rename table {table.name}: {exc}') from exc
 
 
-def _check_helpers(settings):
-    """Raise :class:`PlanError` when SourceIO would reject the procedural bones (missing or
-    dotted bone names, no triggers, a control inside its helper)."""
+def _plan_helpers(settings):
+    """SourceIO recipes of the helper rows; raises :class:`PlanError` when SourceIO would reject
+    them (missing or dotted bone names, no triggers, a control inside its helper)."""
     if not settings.helpers:
-        return
+        return ()
     if settings.rig is None:
         raise PlanError('Procedural bones need the rig; pick it in Model Setup')
     try:
+        recipes = tuple(helper_recipe(row, settings.rig) for row in settings.helpers)
         sourceio_module('source1.model_export.procedural_bones').helper_rows(
-            tuple(row.recipe() for row in settings.helpers), rest_bones(settings.rig),
-            bone_names(settings), settings.model_scale)
+            recipes, rest_bones(settings.rig), bone_names(settings), settings.model_scale)
     except ValueError as exc:
         raise PlanError(f'Procedural bones: {exc}') from exc
+    return recipes
 
 
-def _build_helpers(tree, settings, target):
-    """One SourceIO Helper bone node per helper row, linked to ``target`` in list order."""
+def _build_helpers(tree, rig, recipes, target):
+    """One SourceIO Helper bone node per recipe, linked to ``target`` in order."""
     sockets = []
-    for index, row in enumerate(settings.helpers):
-        node = _node(tree, 'SourceIOHelperBoneNode', (1200, -800 - 300 * index),
-                     armature=settings.rig, bone=row.bone.strip(),
-                     control_bone=row.control_bone.strip(), label=row.bone.strip())
-        for source in row.triggers:
+    for index, recipe in enumerate(recipes):
+        node = _node(tree, 'SourceIOHelperBoneNode', (1200, -800 - 300 * index), armature=rig,
+                     bone=recipe.bone, control_bone=recipe.control, label=recipe.bone)
+        for source in recipe.triggers:
             trigger = node.triggers.add()
             for name in ('tolerance', 'control_rotation', 'helper_rotation', 'helper_location'):
                 setattr(trigger, name, getattr(source, name))
@@ -342,7 +342,7 @@ def build_tree(scene):
         raise PlanError(f'{", ".join(no_iris)}: eye shaders need an iris texture; pick one '
                         'in Materials, or use another shader')
     _check_bone_table(settings.bone_table)
-    _check_helpers(settings)
+    helpers = _plan_helpers(settings)
 
     # Planning succeeded: from here on data is written.
     objects = {obj.name: obj for obj in exported}
@@ -416,7 +416,7 @@ def build_tree(scene):
             with _flex_sync_paused(group.node_tree), _updates_paused(group.node_tree):
                 _build_flex(group.node_tree, flex, objects)
             tree.links.new(group.outputs['Flex Rules'], output.inputs['Flex Rules'])
-        _build_helpers(tree, settings, output.inputs['Procedural bones'])
+        _build_helpers(tree, settings.rig, helpers, output.inputs['Procedural bones'])
         apply_output_settings(output, settings)  # last: sets values on the eye nodes too
     return tree
 

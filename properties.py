@@ -7,7 +7,6 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
 
 from .eyes import eye_bone, eye_centre, eye_diameter, iris_coverage
 from .scan import join_bodygroup, leave_bodygroup, trace_base
-from .sourceio_api import sourceio_module
 
 #: VMT shader choice → SourceIO VMT node type.
 SHADER_NODE = {
@@ -177,32 +176,25 @@ class SCB_Bodygroup(bpy.types.PropertyGroup):
     choice_index: IntProperty()
 
 
-def _helper_recipes():
-    return sourceio_module('source1.model_export.procedural_bones')
-
-
 class SCB_HelperTrigger(bpy.types.PropertyGroup):
-    """One VRD ``<trigger>``, stored relative to the rest pose as pose bones show it
-    (the fields and meanings of SourceIO's Helper bone node)."""
+    """One VRD ``<trigger>`` as the VRD writes it: rotations relative to the bones' parents and
+    the helper's offset from its rest position (procedural.helper_recipe converts it for SourceIO)."""
     tolerance: FloatProperty(
         name='Tolerance', default=90.0, min=0.01, max=360.0, soft_max=180.0, precision=1,
         description='Degrees the control may turn away from this trigger before it stops '
                     'having influence')
     control_rotation: FloatVectorProperty(
         name='Control rotation', size=3, subtype='EULER',
-        description='Control bone rotation (XYZ Euler) relative to its rest pose')
+        description="Control bone rotation (XYZ Euler) relative to its parent: the VRD's "
+                    'trigger angles')
     helper_rotation: FloatVectorProperty(
         name='Helper rotation', size=3, subtype='EULER',
-        description='Helper bone rotation (XYZ Euler) relative to its rest pose at this trigger')
+        description="Helper bone rotation (XYZ Euler) relative to its parent at this trigger: "
+                    "the VRD's target angles")
     helper_location: FloatVectorProperty(
-        name='Helper location', size=3, subtype='TRANSLATION',
-        description='Helper bone location relative to its rest pose, in its rest bone space, '
-                    'at this trigger')
-
-    def recipe(self):
-        return _helper_recipes().HelperTriggerRecipe(
-            self.tolerance, tuple(self.control_rotation), tuple(self.helper_rotation),
-            tuple(self.helper_location))
+        name='Helper offset', size=3, subtype='TRANSLATION',
+        description="Helper bone offset from its rest position, in its parent's space, at this "
+                    "trigger: the VRD's target position divided by Scale")
 
 
 def _live_preview_changed(row, context):
@@ -225,11 +217,6 @@ class SCB_Helper(bpy.types.PropertyGroup):
     # those are unmuted, whatever the Rig setting is by then.
     muted: StringProperty(options={'HIDDEN'})
     muted_rig: PointerProperty(type=bpy.types.Object, options={'HIDDEN'})
-
-    def recipe(self):
-        return _helper_recipes().HelperBoneRecipe(
-            self.bone.strip(), self.control_bone.strip(),
-            tuple(trigger.recipe() for trigger in self.triggers))
 
 
 def _is_armature(_self, obj):

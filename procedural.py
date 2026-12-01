@@ -1,8 +1,9 @@
 """Procedural Bones: ``$proceduralbones`` quaternion helpers kept on the scene.
 
-A helper row (:class:`properties.SCB_Helper`) has the fields of SourceIO's Helper bone node, so
-SourceIO's VRD conversion and its trigger capture, pose and preview functions work on it
-unchanged. Build turns the rows into Helper bone nodes.
+Triggers are stored the way a VRD writes them (and srcprocbones shows them): the control's and
+the helper's rotations relative to their parents, and the helper's offset from its rest position
+in its parent's space, in Blender units. :func:`helper_recipe` converts a row into SourceIO's
+rest-relative recipe for the preview and for Build, which writes Helper bone nodes.
 
 Helper bones on a Rigify deform rig follow the control rig through constraints, which would
 override a preview. Live preview and Pose mute the enabled constraints of the bones they pose and
@@ -11,11 +12,13 @@ those, also after the .blend is saved and reopened.
 """
 
 from pathlib import Path
+from math import radians
 
 import bpy
+import numpy as np
 from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
-from mathutils import Matrix
+from mathutils import Euler, Matrix, Vector
 
 from .sourceio_api import sourceio_module
 
@@ -42,14 +45,98 @@ def rest_bones(rig):
     return _bone_nodes().armature_rest_bones(rig)
 
 
+def _rest_local(bone):
+    """Parent-relative rest matrix of a Blender bone."""
+    matrix = bone.matrix_local
+    return np.array(bone.parent.matrix_local.inverted() @ matrix if bone.parent else matrix)
+
+
+def _local(pose_bone):
+    """Current parent-relative matrix of a pose bone, scale removed."""
+    matrix = pose_bone.parent.matrix.inverted() @ pose_bone.matrix
+    location, rotation, _ = matrix.decompose()
+    return Matrix.LocRotScale(location, rotation, None)
+
+
+def _helper_bones(row, rig):
+    """The (helper, control) Blender bones of a row; raises ``ValueError`` like Build would."""
+    bones = rig.data.bones
+    helper, control = bones.get(row.bone.strip()), bones.get(row.control_bone.strip())
+    if helper is None or control is None:
+        raise ValueError(f'Set the helper and control bones of {rig.name} '
+                         f'({row.bone or "no helper"}, {row.control_bone or "no control"})')
+    if helper.parent is None or control.parent is None:
+        raise ValueError(f'{row.bone}: helper and control bones need parent bones')
+    ancestor = control
+    while ancestor is not None:
+        if ancestor == helper:
+            raise ValueError(f'{row.bone}: the control bone is a child of the helper')
+        ancestor = ancestor.parent
+    return helper, control
+
+
+def helper_recipe(row, rig):
+    """SourceIO's rest-relative ``HelperBoneRecipe`` of a row on ``rig``; raises ``ValueError``."""
+    math = _bones_math()
+    helper, control = _helper_bones(row, rig)
+    helper_rest, control_rest = _rest_local(helper), _rest_local(control)
+    triggers = []
+    for trigger in row.triggers:
+        control_delta = control_rest[:3, :3].T @ math.euler_matrix(tuple(trigger.control_rotation))
+        target = np.eye(4)
+        target[:3, :3] = math.euler_matrix(tuple(trigger.helper_rotation))
+        target[:3, 3] = helper_rest[:3, 3] + np.array(trigger.helper_location)
+        rotation, location = math.pose_delta(helper_rest, target)
+        triggers.append(math.HelperTriggerRecipe(
+            trigger.tolerance, tuple(float(v) for v in math.matrix_euler(control_delta)), rotation, location))
+    try:
+        return math.HelperBoneRecipe(helper.name, control.name, tuple(triggers))
+    except ValueError as exc:
+        raise ValueError(f'{row.bone}: {exc}') from exc
+
+
+def capture_trigger(row, trigger, rig):
+    """Store the current pose of the control and helper bones in a trigger."""
+    helper, control = (rig.pose.bones[bone.name] for bone in _helper_bones(row, rig))
+    trigger.control_rotation = _local(control).to_euler('XYZ')
+    local = _local(helper)
+    trigger.helper_rotation = local.to_euler('XYZ')
+    trigger.helper_location = local.translation - Matrix(_rest_local(helper.bone).tolist()).translation
+
+
+def pose_trigger(row, trigger, rig):
+    """Pose the control and helper bones like a trigger, through their pose channels."""
+    helper, control = _helper_bones(row, rig)
+    for bone, rotation, offset in ((control, trigger.control_rotation, (0, 0, 0)),
+                                   (helper, trigger.helper_rotation, trigger.helper_location)):
+        rest = Matrix(_rest_local(bone).tolist())
+        local = Matrix.LocRotScale(rest.translation + Vector(offset), Euler(rotation, 'XYZ'), None)
+        rig.pose.bones[bone.name].matrix_basis = rest.inverted() @ local
+
+
+def preview_helper(row, rig):
+    """Pose a row's helper from its control the way the game does; returns ``(changed, shares)``."""
+    recipe = helper_recipe(row, rig)
+    helper, control = rig.pose.bones[recipe.bone], rig.pose.bones[recipe.control]
+    helper_rest = _rest_local(helper.bone)
+    result = _bones_math().evaluate_helper(recipe, helper_rest, _rest_local(control.bone), np.array(_local(control)))
+    basis = np.linalg.inv(helper_rest) @ result.matrix
+    if np.allclose(np.array(helper.matrix_basis), basis, atol=1e-6):
+        return False, result.weights
+    helper.matrix_basis = Matrix(basis.tolist())
+    return True, result.weights
+
+
 def import_vrd(settings, text):
     """Add a helper row per VRD helper whose bones the rig has; a row for the same helper bone
     is replaced in place.
 
-    VRD names may be Blender names or exported names (through the bone rename table); positions
-    are in Source units and divided by the model scale. Returns ``(imported, skipped)``: the
-    Blender names of the imported helpers and the VRD names of the helpers left out. Raises
-    ``ValueError`` (nothing changed) for an unreadable VRD, a scale mismatch or no usable helper.
+    VRD names may be Blender names or exported names (through the bone rename table). Angles are
+    kept as the VRD writes them; positions become offsets from ``<basepos>`` (so helpers stay on
+    their rest bones when the rig's proportions changed since) divided by the model scale.
+    Returns ``(imported, skipped)``: the Blender names of the imported helpers and the VRD names
+    of the helpers left out. Raises ``ValueError`` (nothing changed) for an unreadable VRD, parents
+    that don't match the rig, a scale mismatch or no usable helper.
     """
     rig = settings.rig
     if rig is None:
@@ -63,22 +150,26 @@ def import_vrd(settings, text):
     skipped = [helper.bone for helper in parsed if helper.bone not in known or helper.control not in known]
     if not usable:
         raise ValueError(f'No helper of the VRD is in {rig.name}: {", ".join(skipped)}')
+    # SourceIO's conversion checks names, parents and scale; only its Blender names are kept.
     recipes = math.helpers_from_vrd(usable, rest_bones(rig), renames, settings.model_scale)
+    scale = settings.model_scale
     # Indices, not rows: adding to a collection can move its items in memory.
     existing = {row.bone: index for index, row in enumerate(settings.helpers)}
-    for recipe in recipes:
+    for recipe, helper in zip(recipes, usable):
         if recipe.bone not in existing:
             settings.helpers.add().bone = recipe.bone
             existing[recipe.bone] = len(settings.helpers) - 1
         row = settings.helpers[existing[recipe.bone]]
         row.control_bone = recipe.control
         row.triggers.clear()
-        for item in recipe.triggers:
+        for item in helper.triggers:
             trigger = row.triggers.add()
             trigger.tolerance = item.tolerance
-            trigger.control_rotation = item.control_rotation
-            trigger.helper_rotation = item.helper_rotation
-            trigger.helper_location = item.helper_location
+            trigger.control_rotation = [radians(v) for v in item.trigger]
+            # shortcut: target angles are re-read from the parsed matrix (rotateaxis/jointorient
+            # applied), so a pitch beyond ±90 shows as its equivalent angles.
+            trigger.helper_rotation = math.matrix_euler(item.rotation)
+            trigger.helper_location = (np.array(item.position) - np.array(item.basepos)) / scale
         row.trigger_index = 0
     return [recipe.bone for recipe in recipes], skipped
 
@@ -172,10 +263,9 @@ def update_previews(scene):
                 if rig is None:
                     raise ValueError('Pick the rig in Model Setup')
                 mute_constraints(row, rig, (row.bone.strip(),))
-                nodes = _bone_nodes()
-                changed |= nodes.preview_helper(row, rig)
-                # SourceIO keeps the trigger weights by the previewed object's pointer.
-                _preview_state[key] = (nodes._preview_state.pop(key, ((), None))[0], None)
+                pose_changed, shares = preview_helper(row, rig)
+                changed |= pose_changed
+                _preview_state[key] = (shares, None)
             except ValueError as exc:
                 _preview_state[key] = ((), str(exc))
             changed |= _preview_state.get(key) != before
@@ -315,19 +405,15 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         if rig is None:
             self.report({'ERROR'}, 'Pick the rig in Model Setup first')
             return {'CANCELLED'}
-        bones = (row.control_bone.strip(), row.bone.strip())
-        for label, name in zip(('control', 'helper'), bones):
-            if name not in rig.pose.bones:
-                self.report({'ERROR'}, f'Set a {label} bone of {rig.name}')
-                return {'CANCELLED'}
-        nodes = _bone_nodes()
+        try:
+            _helper_bones(row, rig)
+            if self.action == 'POSE':
+                mute_constraints(row, rig, (row.control_bone.strip(), row.bone.strip()))
+        except ValueError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
         if self.action == 'POSE':
-            try:
-                mute_constraints(row, rig, bones)
-            except ValueError as exc:
-                self.report({'ERROR'}, str(exc))
-                return {'CANCELLED'}
-            nodes.pose_trigger(row, row.triggers[index], rig)
+            pose_trigger(row, row.triggers[index], rig)
             row.trigger_index = index
             context.view_layer.update()
             return {'FINISHED'}
@@ -346,7 +432,7 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         trigger = row.triggers[index]
         row.trigger_index = index
         context.view_layer.update()
-        nodes.capture_trigger(row, trigger, rig)
+        capture_trigger(row, trigger, rig)
         return {'FINISHED'}
 
 

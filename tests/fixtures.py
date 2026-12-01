@@ -166,7 +166,7 @@ ARM_BONES = {
     'DEF-upper_arm.R.001': ((0, 0.15, 1), (0, 0.3, 1), 'DEF-upper_arm.R'),
     'DEF-forearm.R': ((0, 0.3, 1), (0, 0.6, 1), 'DEF-upper_arm.R'),
     'DEF-forearm.R.001': ((0, 0.45, 1), (0, 0.6, 1), 'DEF-forearm.R'),
-    'DEF-hand.R': ((0, 0.6, 1), (0, 0.7, 1), 'DEF-forearm.R'),
+    'DEF-hand.R': ((0, 0.6, 1), (0.05, 0.7, 1), 'DEF-forearm.R'),  # tilted: its rest local isn't identity
 }
 #: Dot-free exported names, as bip_ify.qci gives the ReVAmped rigs.
 ARM_RENAMES = {

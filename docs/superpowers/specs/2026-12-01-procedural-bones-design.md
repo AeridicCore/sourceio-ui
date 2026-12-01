@@ -36,10 +36,14 @@ live preview that mutes the helper's constraints while it is on.
 
 ## Design (my calls)
 - Data: `SCB_HelperTrigger` (tolerance, control_rotation, helper_rotation,
-  helper_location: SourceIO's fields and meanings) and `SCB_Helper` (bone,
-  control_bone, triggers, trigger_index, live_preview, muted constraints).
-  `settings.helpers`, `settings.helper_index`. Field names match SourceIO's
-  node so its capture/pose/preview functions are reused as-is.
+  helper_location) and `SCB_Helper` (bone, control_bone, triggers,
+  trigger_index, live_preview, muted constraints and their rig).
+  `settings.helpers`, `settings.helper_index`. Revised 2026-12-02 at the
+  owner's request (imported values looked "all off"): triggers hold the VRD's
+  own values, like srcprocbones: rotations relative to the bones' parents and
+  the helper's offset from its rest position (VRD position minus
+  `<basepos>`, divided by Scale). `procedural.helper_recipe` converts a row to
+  SourceIO's rest-relative recipe for preview and Build.
 - Panel *Procedural Bones* between Flexes and Build: helper list (+, −,
   Import VRD), selected helper's bone pickers (from the rig), Live preview
   toggle, trigger list (tolerance, preview share, Pose / Update / Remove),

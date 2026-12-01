@@ -240,12 +240,20 @@ helper, and SourceIO writes the `.vrd` next to the QC.
 | **Restore** | Turn Live preview off and unmute the constraints it and Pose muted. |
 | Trigger list, **+** | Add a trigger from the current pose of both bones. |
 | **−** / Pose / Update | Remove the selected trigger / pose both bones like it / replace it with the current pose. |
-| Below the list | The selected trigger's tolerance, rotations and location, as pose bones show them (relative to the rest pose). |
+| Below the list | The selected trigger's values, as the VRD writes them (below). |
 
-**Importing a .vrd.** VRD values are in Source units: positions are divided
-by *Scale* (Model Setup), so keep it at the value the VRD was compiled with
-(39.37 for `$scale 39.37`). The import refuses a VRD whose `<basepos>` values
-don't match the rig at that scale. Bone names may be the rig's own or the
+Trigger values are the VRD's: *Control rotation* is the control's rotation
+relative to its parent (the `<trigger>` angles), *Helper rotation* the
+helper's rotation relative to its parent (the target angles), *Helper offset*
+how far the helper moves from its rest position, in its parent's space (the
+target position), in Blender units. Build converts them for the rig as it is,
+so a rig whose proportions changed keeps its helpers on their rest bones.
+
+**Importing a .vrd.** Angles are kept as the file has them. Positions are
+Source units counted from `<basepos>`: they are divided by *Scale* (Model
+Setup), so keep it at the value the VRD was compiled with (39.37 for
+`$scale 39.37`). The import refuses a VRD whose `<basepos>` values are far from
+the rig at that scale (a wrong Scale). Bone names may be the rig's own or the
 exported names of the bone rename table. Helpers whose bones the rig doesn't
 have are skipped and listed (for example the `DEF-RightHam.001` helpers of
 older ReVAmped rigs). Each helper's parents must match the rig, as studiomdl
