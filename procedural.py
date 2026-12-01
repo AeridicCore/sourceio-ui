@@ -87,8 +87,23 @@ def _records(row):
     return [tuple(line.split('\t', 1)) for line in row.muted.splitlines() if '\t' in line]
 
 
+def _write_records(row, records):
+    text = '\n'.join(f'{bone}\t{constraint}' for bone, constraint in dict.fromkeys(records))
+    if row.muted != text:  # writing unchanged data would trigger another depsgraph update
+        row.muted = text
+
+
 def mute_constraints(row, rig, bones):
-    """Mute the enabled constraints of ``bones`` and record them on ``row``."""
+    """Mute the enabled constraints of ``bones`` and record them on ``row`` with ``rig``.
+
+    Records of another rig are restored first; raises ``ValueError`` (nothing muted) when some
+    of them can't be, since a row records one rig.
+    """
+    if row.muted_rig not in (None, rig):
+        left = restore_constraints(row)
+        if left:
+            raise ValueError(f'Restore the constraints muted on {row.muted_rig.name} first: '
+                             + ', '.join(f'{bone}: {name}' for bone, name in left))
     records = _records(row)
     for name in bones:
         pose_bone = rig.pose.bones.get(name)
@@ -96,20 +111,32 @@ def mute_constraints(row, rig, bones):
             if not constraint.mute:
                 constraint.mute = True
                 records.append((name, constraint.name))
-    text = '\n'.join(f'{bone}\t{constraint}' for bone, constraint in dict.fromkeys(records))
-    if row.muted != text:  # writing unchanged data would trigger another depsgraph update
-        row.muted = text
+    if records and row.muted_rig != rig:
+        row.muted_rig = rig
+    _write_records(row, records)
 
 
-def restore_constraints(row, rig):
-    """Unmute the constraints ``row`` muted and clear the pose channels of their bones."""
-    for bone, name in _records(row):
-        pose_bone = rig.pose.bones.get(bone) if rig else None
+def restore_constraints(row):
+    """Unmute the constraints ``row`` muted, on the rig it muted them on, and clear the pose
+    channels of their bones.
+
+    Returns the ``(bone, constraint)`` records it couldn't find (bone or constraint renamed);
+    they stay recorded. Records of a deleted rig are dropped with it.
+    """
+    rig = row.muted_rig
+    left = []
+    for bone, name in _records(row) if rig is not None else ():
+        pose_bone = rig.pose.bones.get(bone)
         constraint = pose_bone.constraints.get(name) if pose_bone else None
-        if constraint is not None:
-            constraint.mute = False
-            pose_bone.matrix_basis = Matrix.Identity(4)
-    row.muted = ''
+        if constraint is None:
+            left.append((bone, name))
+            continue
+        constraint.mute = False
+        pose_bone.matrix_basis = Matrix.Identity(4)
+    _write_records(row, left)
+    if not left and row.muted_rig is not None:
+        row.muted_rig = None
+    return left
 
 
 # Row pointer -> (trigger shares, error) of the last live preview.
@@ -163,11 +190,9 @@ def preview_toggled(row, scene):
         update_previews(scene)
         return
     _preview_state.pop(row.as_pointer(), None)
-    rig = scene.sio_character.rig
-    if rig is None:
-        return
-    restore_constraints(row, rig)
-    helper = rig.pose.bones.get(row.bone.strip())
+    rig = row.muted_rig or scene.sio_character.rig
+    restore_constraints(row)
+    helper = rig.pose.bones.get(row.bone.strip()) if rig else None
     if helper is not None:
         helper.matrix_basis = Matrix.Identity(4)
 
@@ -204,10 +229,11 @@ def active_helper(settings):
 
 
 def release_helper(row, scene):
-    """Stop a row's preview and unmute every constraint it muted."""
+    """Stop a row's preview and unmute every constraint it muted; returns the records it
+    couldn't restore (see :func:`restore_constraints`)."""
     if row.live_preview:
         row.live_preview = False  # its update restores the constraints
-    restore_constraints(row, scene.sio_character.rig)
+    return restore_constraints(row)
 
 
 class SCB_OT_HelperEdit(bpy.types.Operator):
@@ -238,7 +264,12 @@ class SCB_OT_HelperEdit(bpy.types.Operator):
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}
-        release_helper(row, context.scene)
+        left = release_helper(row, context.scene)
+        if left:
+            muted = ', '.join(f'{bone}: {name}' for bone, name in left)
+            self.report({'WARNING'}, f'Not found, so still muted (unmute them by hand): {muted}'
+                        if self.action == 'REMOVE' else
+                        f'Not found, so still muted (rename them back and Restore again): {muted}')
         if self.action == 'REMOVE':
             settings.helpers.remove(settings.helper_index)
             settings.helper_index = min(settings.helper_index, len(settings.helpers) - 1)
@@ -291,7 +322,11 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
                 return {'CANCELLED'}
         nodes = _bone_nodes()
         if self.action == 'POSE':
-            mute_constraints(row, rig, bones)
+            try:
+                mute_constraints(row, rig, bones)
+            except ValueError as exc:
+                self.report({'ERROR'}, str(exc))
+                return {'CANCELLED'}
             nodes.pose_trigger(row, row.triggers[index], rig)
             row.trigger_index = index
             context.view_layer.update()

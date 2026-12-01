@@ -221,8 +221,10 @@ class SCB_Helper(bpy.types.PropertyGroup):
         name='Live preview', update=_live_preview_changed,
         description="Pose the helper from the control bone the way the game will, muting the "
                     "helper's constraints until it is turned off")
-    # 'bone<TAB>constraint' lines of the constraints this add-on muted, so exactly those are unmuted.
+    # 'bone<TAB>constraint' lines of the constraints this add-on muted on muted_rig, so exactly
+    # those are unmuted, whatever the Rig setting is by then.
     muted: StringProperty(options={'HIDDEN'})
+    muted_rig: PointerProperty(type=bpy.types.Object, options={'HIDDEN'})
 
     def recipe(self):
         return _helper_recipes().HelperBoneRecipe(

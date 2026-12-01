@@ -172,6 +172,36 @@ class PreviewTest(ProceduralTest):
         self.assertEqual(len(self.settings.helpers), 0)
         self.assertFalse(self.helper_constraints()['COPY_ROTATION'])
 
+    def test_restore_uses_the_rig_the_constraints_were_muted_on(self):
+        self.row.live_preview = True
+        self.settings.rig = None
+        self.assertEqual(bpy.ops.sio_character.helper_edit(action='RESTORE'), {'FINISHED'})
+        self.assertFalse(self.helper_constraints()['COPY_ROTATION'])
+        self.assertEqual(self.row.muted, '')
+
+    def test_restore_keeps_the_records_it_cannot_resolve(self):
+        bpy.ops.sio_character.helper_trigger(action='POSE', index=1)
+        twist = self.rig.pose.bones['DEF-forearm.R.001'].constraints['Copy Rotation']
+        twist.name = 'Twist'
+        bpy.ops.sio_character.helper_edit(action='RESTORE')
+        self.assertEqual(self.row.muted, 'DEF-forearm.R.001\tCopy Rotation')
+        twist.name = 'Copy Rotation'
+        bpy.ops.sio_character.helper_edit(action='RESTORE')
+        self.assertFalse(twist.mute)
+        self.assertEqual(self.row.muted, '')
+
+    def test_switching_rig_during_preview_restores_the_old_rig_only(self):
+        other = self.rig.copy()
+        other.data = self.rig.data.copy()
+        self.scene.collection.objects.link(other)
+        other.pose.bones['DEF-forearm.R.001'].constraints['Copy Rotation'].mute = True  # the user's
+        self.row.live_preview = True
+        self.settings.rig = other
+        procedural.update_previews(self.scene)
+        self.assertFalse(self.helper_constraints()['COPY_ROTATION'])
+        self.row.live_preview = False
+        self.assertTrue(other.pose.bones['DEF-forearm.R.001'].constraints['Copy Rotation'].mute)
+
 
 class BuildHelperTest(ProceduralTest):
     def setUp(self):

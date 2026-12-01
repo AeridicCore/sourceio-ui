@@ -257,9 +257,11 @@ listed replaces it.
 **Constraints.** Helper bones on a deform rig usually follow the control rig
 through constraints (Copy Transforms), which would hide a preview. Live
 preview mutes the helper's enabled constraints. Pose mutes both bones'
-constraints. Both remember exactly which ones they muted, so turning Live
-preview off or **Restore** unmutes only those, even after the file is saved
-and reopened. With the constraints on, **+** and Update record the
+constraints. Both remember exactly which ones they muted and on which rig, so
+turning Live preview off or **Restore** unmutes only those, even after the file
+is saved and reopened or *Rig* is changed (a preview on the new rig first
+restores the old one). A constraint or bone renamed since stays muted; Restore
+lists it. With the constraints on, **+** and Update record the
 pose the control rig gives the helper, so you can pose the control rig and
 capture its twist directly. After Pose they record the bones' own channels.
 Recording is refused while Live preview is on.
