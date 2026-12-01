@@ -242,6 +242,36 @@ class PreviewTest(HelperRowsTest):
             bpy.ops.sio_character.helper_trigger(action='RECORD')
         self.assertEqual(tuple(self.row.triggers[1].helper_rotation), before)
 
+    def click(self, index):
+        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='CLICK', index=index), {'FINISHED'})
+
+    def test_clicking_a_trigger_selects_it_without_posing(self):
+        self.row.trigger_index = 0
+        self.click(1)
+        self.assertEqual(self.row.trigger_index, 1)
+        self.assertEqual(self.rig.pose.bones['DEF-hand.R'].matrix_basis, Matrix.Identity(4))
+
+    def test_double_clicking_a_trigger_poses_its_bones(self):
+        self.rig.pose.bones['DEF-hand.R'].constraints.new('COPY_LOCATION')
+        self.click(1)
+        self.click(1)
+        trigger = self.row.triggers[1]
+        hand, helper = self.rig.pose.bones['DEF-hand.R'], self.rig.pose.bones['DEF-forearm.R.001']
+        self.assertTrue(close(hand.matrix_basis.to_euler(), trigger.control_rotation))
+        self.assertTrue(close(helper.matrix_basis.to_euler(), trigger.helper_rotation))
+        self.assertTrue(close(helper.matrix_basis.translation, trigger.helper_location, places=6))
+        # Their constraints would override the pose; Restore gives them back.
+        self.assertTrue(hand.constraints[0].mute)
+        self.assertTrue(self.helper_constraints()['COPY_ROTATION'])
+        bpy.ops.sio_character.helper_edit(action='RESTORE')
+        self.assertFalse(hand.constraints[0].mute)
+        self.assertFalse(self.helper_constraints()['COPY_ROTATION'])
+
+    def test_clicking_two_triggers_poses_neither(self):
+        self.click(0)
+        self.click(1)
+        self.assertEqual(self.rig.pose.bones['DEF-hand.R'].matrix_basis, Matrix.Identity(4))
+
     def test_add_copies_the_selected_trigger(self):
         self.row.trigger_index = 1
         self.assertEqual(bpy.ops.sio_character.helper_trigger(action='ADD'), {'FINISHED'})

@@ -211,8 +211,7 @@ class SCB_HelperTrigger(bpy.types.PropertyGroup):
         description='Helper bone location relative to its rest pose, in its rest bone space, '
                     'at this trigger')
     vrd_line: StringProperty(
-        name='VRD line', get=lambda self: _vrd_line(self),
-        description='The <trigger> line Build writes to the VRD for SFM (read only)')
+        name='VRD line', get=lambda self: _vrd_line(self), description='<trigger> line')
 
 
 def _helper_preview_changed(_settings, context):

@@ -15,12 +15,13 @@ active bone in Pose Mode alone, so a helper can be posed by hand and recorded in
 from contextlib import contextmanager
 from math import degrees, radians
 from pathlib import Path
+import time
 
 import bpy
 import numpy as np
 from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
-from mathutils import Matrix
+from mathutils import Euler, Matrix
 
 from .sourceio_api import sourceio_module
 
@@ -131,6 +132,13 @@ def capture_trigger(row, trigger, rig):
     trigger.control_rotation = _clean_rotation(control_rotation)
     trigger.helper_rotation = _clean_rotation(helper_rotation)
     trigger.helper_location = _clean_location(helper_location)
+
+
+def pose_trigger(row, trigger, rig):
+    """Pose the control and helper bones like a trigger, through their pose channels."""
+    helper, control = (rig.pose.bones[bone.name] for bone in _helper_bones(row, rig))
+    control.matrix_basis = Matrix.LocRotScale(control.location, Euler(trigger.control_rotation), control.scale)
+    helper.matrix_basis = Matrix.LocRotScale(trigger.helper_location, Euler(trigger.helper_rotation), helper.scale)
 
 
 def _vrd_number(value):
@@ -539,7 +547,10 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         ('RECORD', 'Record', 'Store the current pose of the control and helper bones in the '
                              'selected trigger. With Live preview on, select the helper in Pose '
                              'Mode first: the preview leaves the active helper to you'),
+        ('CLICK', 'Select', 'Select the trigger; double-click to pose its control and helper like '
+                            'it (their constraints are muted until Restore)'),
     ))
+    index: bpy.props.IntProperty(default=-1, options={'HIDDEN', 'SKIP_SAVE'})
 
     @classmethod
     def description(cls, context, properties):
@@ -552,6 +563,8 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}
+        if self.action == 'CLICK':
+            return self._click(context, settings, row)
         index = row.trigger_index
         has_trigger = 0 <= index < len(row.triggers)
         if self.action == 'ADD':
@@ -596,6 +609,36 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
             capture_trigger(row, row.triggers[index], rig)
         auto_mirror(settings, row)
         return {'FINISHED'}
+
+    def _click(self, context, settings, row):
+        """Select the clicked trigger; a second click on it within the double-click time poses
+        its bones."""
+        global _last_click
+        if not 0 <= self.index < len(row.triggers):
+            return {'CANCELLED'}
+        row.trigger_index = self.index
+        key, now = (row.as_pointer(), self.index), time.monotonic()
+        double = context.preferences.inputs.mouse_double_click_time / 1000
+        if _last_click[0] != key or now - _last_click[1] > double:
+            _last_click = (key, now)
+            return {'FINISHED'}
+        _last_click = (None, 0.0)
+        rig = settings.rig
+        try:
+            if rig is None:
+                raise ValueError('Pick the rig in Model Setup first')
+            _helper_bones(row, rig)
+            mute_constraints(row, rig, (row.control_bone.strip(), row.bone.strip()))
+        except ValueError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        pose_trigger(row, row.triggers[self.index], rig)
+        context.view_layer.update()
+        return {'FINISHED'}
+
+
+# (row pointer, trigger index) and time of the last trigger click, for double clicks.
+_last_click = (None, 0.0)
 
 
 class SCB_OT_ImportVrd(bpy.types.Operator, ImportHelper):

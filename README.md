@@ -239,15 +239,14 @@ helper, and SourceIO writes the `.vrd` next to the QC.
 | Record (beside the list, ●) | Store the current pose of the control and helper in the selected trigger. |
 | Import (beside the list) | Add the helpers of a `.vrd` (see below). |
 | Helper / Control | The two bones, picked from the rig. |
-| Trigger list, **+** / **−** | Add a copy of the selected trigger / remove it. Beside each trigger: its part of the blend for the current pose. |
-| Below | The selected trigger: control and helper pose, tolerance, and what it writes to the VRD (read only). |
+| Trigger list, **+** / **−** | Add a copy of the selected trigger / remove it. Beside each trigger: its part of the blend for the current pose. Double-click a trigger to pose its control and helper like it (their constraints are muted until Restore). |
+| Below | The selected trigger: control and helper pose, tolerance, and its `<trigger>` line (read only). |
 
 The control rotation, helper rotation and helper location are changes from
 the rest pose, as the bones' own pose channels show them in Blender. Record
 rounds them to 0.0001° and 0.001 mm, so axes you didn't turn stay at exactly
-0. The box at the bottom shows the trigger's `<trigger>` line as Build writes
-it to the VRD for SFM (read only; widen the sidebar to see all of it):
-tolerance, the control's rotation relative to its
+0. The line at the bottom is the trigger's `<trigger>` line as Build writes it
+(widen the sidebar to see all of it): tolerance, the control's rotation relative to its
 parent, the helper's rotation relative to its parent, and the helper's move
 from its rest position in Source units (counted from `<basepos>`). Angles past
 ±90° up or down can show as an equivalent set of angles, the same rotation.

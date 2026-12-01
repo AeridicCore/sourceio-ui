@@ -114,7 +114,8 @@ class SCB_UL_triggers(bpy.types.UIList):
         rig = context.scene.sio_character.rig
         shares = trigger_shares(data, rig) if rig is not None else None
         split = layout.split(factor=0.6)
-        split.label(text=f'Trigger {index + 1}')
+        op = split.operator('sio_character.helper_trigger', text=f'Trigger {index + 1}', emboss=False)
+        op.action, op.index = 'CLICK', index
         if shares is not None and index < len(shares):
             split.label(text=f'{shares[index]:.0%}', icon='KEYFRAME_HLT' if shares[index] else 'KEYFRAME')
 
@@ -649,9 +650,9 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
         col.use_property_decorate = False
         for name in ('control_rotation', 'helper_rotation', 'helper_location', 'tolerance'):
             col.prop(trigger, name)
-        box = layout.box()
-        box.label(text='Written to the VRD (SFM)', icon='INFO')
-        box.prop(trigger, 'vrd_line', text='')
+        line = layout.row()
+        line.label(text='', icon='INFO')
+        line.prop(trigger, 'vrd_line', text='')
 
 
 class SCB_PT_build(_Panel, bpy.types.Panel):
