@@ -117,91 +117,131 @@ class ImportTest(ProceduralTest):
             procedural.import_vrd(self.settings, UNKNOWN)
 
 
-class PreviewTest(ProceduralTest):
+S = Matrix.Diagonal((-1, 1, 1, 1))  # mirror across the armature's X
+
+
+class HelperRowsTest(ProceduralTest):
+    """Both right-arm helpers imported, the forearm one selected."""
+
     def setUp(self):
         super().setUp()
-        procedural.import_vrd(self.settings, self.vrd())
-        self.row = self.settings.helpers[0]
+        procedural.import_vrd(self.settings, self.vrd((UPPER_ARM, FOREARM)))
+        self.settings.helper_index = 1
+        self.row = self.settings.helpers[1]  # DEF-forearm.R.001
 
-    def twist_hand(self, degrees):
-        self.rig.pose.bones['DEF-hand.R'].rotation_mode = 'XYZ'
-        self.rig.pose.bones['DEF-hand.R'].rotation_euler = (0, radians(degrees), 0)
+    def pose(self, name, rotation, location=(0, 0, 0)):
+        bone = self.rig.pose.bones[name]
+        bone.matrix_basis = Matrix.LocRotScale(location, Euler(rotation), None)
         bpy.context.view_layer.update()
 
+    def twist_hand(self, degrees):
+        self.pose('DEF-hand.R', (0, radians(degrees), 0))
+
+    def edit_helper(self, name='DEF-forearm.R.001'):
+        """Pose Mode on the rig with ``name`` active, the way you pose a bone by hand."""
+        bpy.context.view_layer.objects.active = self.rig
+        bpy.ops.object.mode_set(mode='POSE')
+        self.rig.data.bones.active = self.rig.data.bones[name]
+
+
+class PreviewTest(HelperRowsTest):
     def test_live_preview_mutes_only_enabled_constraints_and_restores_them(self):
-        self.row.live_preview = True
+        self.settings.helper_preview = True
         self.assertEqual(self.helper_constraints(), {'COPY_ROTATION': True, 'LIMIT_LOCATION': True})
-        self.row.live_preview = False
+        self.settings.helper_preview = False
         self.assertEqual(self.helper_constraints(), {'COPY_ROTATION': False, 'LIMIT_LOCATION': True})
         self.assertEqual(self.row.muted, '')
 
-    def test_live_preview_poses_the_helper_like_the_engine(self):
-        self.row.live_preview = True
+    def test_live_preview_poses_every_helper_of_the_rig(self):
+        self.settings.helper_preview = True
         self.twist_hand(80)
         procedural.update_previews(self.scene)
         bpy.context.view_layer.update()
         want = self.rest_local('DEF-forearm.R.001') @ Matrix.LocRotScale(
             (0, 0.01, 0), Euler((0, radians(40), 0)), None)
-        self.assertTrue(close(np.array(self.local('DEF-forearm.R.001')).ravel(), np.array(want).ravel()))
+        self.assertTrue(close(np.ravel(self.local('DEF-forearm.R.001')), np.ravel(want)))
+        # UPPER_ARM's only trigger applies whatever the forearm does.
+        want = self.rest_local('DEF-upper_arm.R.001') @ Euler((radians(15), 0, 0)).to_matrix().to_4x4()
+        self.assertTrue(close(np.ravel(self.local('DEF-upper_arm.R.001')), np.ravel(want)))
         shares, error = procedural.preview_shares(self.row)
         self.assertIsNone(error)
         self.assertTrue(close(shares, (0.0, 1.0)))
 
+    def test_live_preview_leaves_the_active_helper_to_the_user(self):
+        self.settings.helper_preview = True
+        self.twist_hand(80)
+        self.edit_helper()
+        self.pose('DEF-forearm.R.001', (0.3, 0, 0))
+        procedural.update_previews(self.scene)
+        self.assertTrue(close(self.rig.pose.bones['DEF-forearm.R.001'].matrix_basis.to_euler(), (0.3, 0, 0)))
+        self.rig.data.bones.active = self.rig.data.bones['DEF-hand.R']
+        procedural.update_previews(self.scene)
+        self.assertTrue(close(self.rig.pose.bones['DEF-forearm.R.001'].matrix_basis.to_euler(),
+                              (0, radians(40), 0)))
+
     def test_live_preview_reports_a_missing_bone(self):
         self.row.bone = 'DEF-gone'
-        self.row.live_preview = True
+        self.settings.helper_preview = True
         _, error = procedural.preview_shares(self.row)
         self.assertIn('helper and control bones', error)
 
-    def test_add_trigger_records_the_constraint_driven_pose(self):
-        self.row.triggers[1].tolerance = 45.0
+    def test_record_stores_both_bones_in_the_selected_trigger(self):
+        self.settings.helper_preview = True
         self.twist_hand(80)
-        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='ADD'), {'FINISHED'})
-        trigger = self.row.triggers[-1]
+        self.edit_helper()
+        self.pose('DEF-forearm.R.001', (0, radians(25), 0), (0, 0.002, 0))
+        self.row.trigger_index = 1
+        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='RECORD'), {'FINISHED'})
+        self.assertEqual(len(self.row.triggers), 2)
+        trigger = self.row.triggers[1]
         want = self.rest_local('DEF-hand.R').to_3x3() @ Euler((0, radians(80), 0)).to_matrix()
         self.assertTrue(close(np.ravel(Euler(trigger.control_rotation).to_matrix()), np.ravel(want)))
-        self.assertTrue(close(trigger.helper_rotation, (0, radians(40), 0)))
-        self.assertTrue(close(trigger.helper_location, (0, 0, 0), places=6))
-        self.assertEqual(trigger.tolerance, 45.0)  # the previous trigger's
+        self.assertTrue(close(trigger.helper_rotation, (0, radians(25), 0)))
+        self.assertTrue(close(trigger.helper_location, (0, 0.002, 0), places=6))
 
-    def test_add_trigger_is_refused_during_live_preview(self):
-        self.row.live_preview = True
-        with self.assertRaisesRegex(RuntimeError, 'Turn off Live preview'):
-            bpy.ops.sio_character.helper_trigger(action='ADD')
-        self.assertEqual(len(self.row.triggers), 2)
+    def test_record_without_preview_stores_the_constraint_driven_pose(self):
+        self.twist_hand(80)
+        self.row.trigger_index = 0
+        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='RECORD'), {'FINISHED'})
+        self.assertTrue(close(self.row.triggers[0].helper_rotation, (0, radians(40), 0)))
 
-    def test_pose_trigger_mutes_both_bones_and_restore_undoes_it(self):
-        self.rig.pose.bones['DEF-hand.R'].constraints.new('COPY_LOCATION')
-        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='POSE', index=1), {'FINISHED'})
-        self.assertTrue(self.helper_constraints()['COPY_ROTATION'])
-        self.assertTrue(self.rig.pose.bones['DEF-hand.R'].constraints[0].mute)
-        self.assertTrue(close(self.rig.pose.bones['DEF-hand.R'].matrix_basis.to_euler(), (0, radians(80), 0)))
-        self.assertEqual(bpy.ops.sio_character.helper_edit(action='RESTORE'), {'FINISHED'})
-        self.assertEqual(self.helper_constraints(), {'COPY_ROTATION': False, 'LIMIT_LOCATION': True})
-        self.assertFalse(self.rig.pose.bones['DEF-hand.R'].constraints[0].mute)
-        self.assertEqual(self.rig.pose.bones['DEF-hand.R'].matrix_basis, Matrix.Identity(4))
+    def test_record_is_refused_while_the_preview_drives_the_helper(self):
+        self.settings.helper_preview = True
+        before = tuple(self.row.triggers[1].helper_rotation)
+        with self.assertRaisesRegex(RuntimeError, 'Live preview is posing'):
+            bpy.ops.sio_character.helper_trigger(action='RECORD')
+        self.assertEqual(tuple(self.row.triggers[1].helper_rotation), before)
+
+    def test_add_copies_the_selected_trigger(self):
+        self.row.trigger_index = 1
+        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='ADD'), {'FINISHED'})
+        self.assertEqual(self.row.trigger_index, 2)
+        new, source = self.row.triggers[2], self.row.triggers[1]
+        for name in ('tolerance', 'control_rotation', 'helper_rotation', 'helper_location'):
+            self.assertTrue(close(np.ravel(getattr(new, name)), np.ravel(getattr(source, name))))
 
     def test_removing_a_previewed_helper_restores_its_constraints(self):
-        self.row.live_preview = True
+        self.settings.helper_preview = True
         self.assertEqual(bpy.ops.sio_character.helper_edit(action='REMOVE'), {'FINISHED'})
-        self.assertEqual(len(self.settings.helpers), 0)
+        self.assertEqual([row.bone for row in self.settings.helpers], ['DEF-upper_arm.R.001'])
         self.assertFalse(self.helper_constraints()['COPY_ROTATION'])
 
     def test_restore_uses_the_rig_the_constraints_were_muted_on(self):
-        self.row.live_preview = True
+        self.settings.helper_preview = True
         self.settings.rig = None
         self.assertEqual(bpy.ops.sio_character.helper_edit(action='RESTORE'), {'FINISHED'})
+        self.assertFalse(self.settings.helper_preview)
         self.assertFalse(self.helper_constraints()['COPY_ROTATION'])
         self.assertEqual(self.row.muted, '')
 
     def test_restore_keeps_the_records_it_cannot_resolve(self):
-        bpy.ops.sio_character.helper_trigger(action='POSE', index=1)
+        self.settings.helper_preview = True
         twist = self.rig.pose.bones['DEF-forearm.R.001'].constraints['Copy Rotation']
         twist.name = 'Twist'
-        bpy.ops.sio_character.helper_edit(action='RESTORE')
+        self.settings.helper_preview = False
         self.assertEqual(self.row.muted, 'DEF-forearm.R.001\tCopy Rotation')
         twist.name = 'Copy Rotation'
-        bpy.ops.sio_character.helper_edit(action='RESTORE')
+        self.assertEqual(bpy.ops.sio_character.helper_edit(action='RESTORE'), {'FINISHED'})
         self.assertFalse(twist.mute)
         self.assertEqual(self.row.muted, '')
 
@@ -210,12 +250,48 @@ class PreviewTest(ProceduralTest):
         other.data = self.rig.data.copy()
         self.scene.collection.objects.link(other)
         other.pose.bones['DEF-forearm.R.001'].constraints['Copy Rotation'].mute = True  # the user's
-        self.row.live_preview = True
+        self.settings.helper_preview = True
         self.settings.rig = other
         procedural.update_previews(self.scene)
         self.assertFalse(self.helper_constraints()['COPY_ROTATION'])
-        self.row.live_preview = False
+        self.settings.helper_preview = False
         self.assertTrue(other.pose.bones['DEF-forearm.R.001'].constraints['Copy Rotation'].mute)
+
+
+class MirrorTest(HelperRowsTest):
+    def mirror(self):
+        self.assertEqual(bpy.ops.sio_character.helper_edit(action='MIRROR'), {'FINISHED'})
+        return next(row for row in self.settings.helpers if row.bone == 'DEF-forearm.L.001')
+
+    def test_mirror_writes_the_opposite_helper_with_mirrored_values(self):
+        self.row.triggers[1].helper_location = (0.003, 0.01, 0.004)
+        left = self.mirror()
+        self.assertEqual(left.control_bone, 'DEF-hand.L')
+        for got, want in zip(left.triggers, self.row.triggers):
+            self.assertAlmostEqual(got.tolerance, want.tolerance)
+            x, y, z = want.control_rotation
+            self.assertTrue(close(got.control_rotation, (x, -y, -z)))
+            x, y, z = want.helper_rotation
+            self.assertTrue(close(got.helper_rotation, (x, -y, -z)))
+            x, y, z = want.helper_location
+            self.assertTrue(close(got.helper_location, (-x, y, z), places=6))
+
+    def test_mirrored_helper_moves_as_a_mirror_image(self):
+        self.mirror()
+        self.settings.helper_preview = True
+        self.pose('DEF-hand.R', (0.2, radians(70), -0.1))
+        self.pose('DEF-hand.L', (0.2, -radians(70), 0.1))
+        procedural.update_previews(self.scene)
+        bpy.context.view_layer.update()
+        right, left = self.local('DEF-forearm.R.001'), self.local('DEF-forearm.L.001')
+        self.assertTrue(close(np.ravel(left), np.ravel(S @ right @ S)))
+
+    def test_mirror_replaces_the_opposite_helper_in_place(self):
+        self.mirror()
+        self.settings.helper_index = 1
+        self.mirror()
+        self.assertEqual([row.bone for row in self.settings.helpers],
+                         ['DEF-upper_arm.R.001', 'DEF-forearm.R.001', 'DEF-forearm.L.001'])
 
 
 class BuildHelperTest(ProceduralTest):

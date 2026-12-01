@@ -233,14 +233,26 @@ helper, and SourceIO writes the `.vrd` next to the QC.
 
 | Control | Action |
 |---|---|
+| **Live preview** | Pose every helper of the rig from its control the way the game will, while you pose the rig. The trigger list shows each trigger's share of the blend. |
+| **Restore** | Turn Live preview off and unmute the constraints it muted. |
 | List, **+** / **−** | The helpers, in VRD order. Removing one restores its constraints. |
+| Mirror (beside the list) | Copy the selected helper onto the opposite side's bones (`.L` / `.R`, `Left` / `Right`), mirrored. Replaces that side's helper. |
 | Import (beside the list) | Add the helpers of a `.vrd` (see below). |
 | Helper / Control | The two bones, picked from the rig. |
-| **Live preview** | Pose the helper from the control the way the game will, while you pose the rig. The trigger list shows each trigger's share of the blend. |
-| **Restore** | Turn Live preview off and unmute the constraints it and Pose muted. |
-| Trigger list, **+** | Add a trigger from the current pose of both bones. |
-| **−** / Pose / Update | Remove the selected trigger / pose both bones like it / replace it with the current pose. |
-| Below the list | The selected trigger's values, as the VRD writes them (below). |
+| Trigger list, **+** / **−** | Add a copy of the selected trigger / remove it. |
+| **Record pose to trigger N** | Store the current pose of both bones in the selected trigger. |
+| Below | The selected trigger's values, as the VRD writes them (below). |
+
+**Fixing a trigger by hand.** Turn on Live preview. Pose the control (through
+the control rig is fine), select the trigger, then select the helper bone in
+Pose Mode: the preview leaves the active bone to you and the panel says
+*Posed by hand*. Pose the helper and press **Record pose**. Select another
+bone to see the preview again with the new values. With Live preview off,
+Record stores the pose the constraints give the helper (for example Rigify's
+twist).
+
+**Mirroring** assumes the rig is symmetric across its X axis: a rotation
+(x, y, z) becomes (x, −y, −z) and an offset (x, y, z) becomes (−x, y, z).
 
 Trigger values are the VRD's: *Control rotation* is the control's rotation
 relative to its parent (the `<trigger>` angles), *Helper rotation* the
@@ -264,15 +276,12 @@ listed replaces it.
 
 **Constraints.** Helper bones on a deform rig usually follow the control rig
 through constraints (Copy Transforms), which would hide a preview. Live
-preview mutes the helper's enabled constraints. Pose mutes both bones'
-constraints. Both remember exactly which ones they muted and on which rig, so
-turning Live preview off or **Restore** unmutes only those, even after the file
-is saved and reopened or *Rig* is changed (a preview on the new rig first
-restores the old one). A constraint or bone renamed since stays muted; Restore
-lists it. With the constraints on, **+** and Update record the
-pose the control rig gives the helper, so you can pose the control rig and
-capture its twist directly. After Pose they record the bones' own channels.
-Recording is refused while Live preview is on.
+preview mutes the helpers' enabled constraints and remembers exactly which
+ones it muted and on which rig, so turning it off or **Restore** unmutes only
+those, even after the file is saved and reopened or *Rig* is changed (a
+preview on the new rig first restores the old one). A constraint or bone
+renamed since stays muted; Restore lists it. Turning it off also clears the
+helpers' pose channels.
 
 **Build refuses** when SourceIO would: a bone missing from the rig, a helper
 without triggers, a control bone inside its helper, or an exported name with a

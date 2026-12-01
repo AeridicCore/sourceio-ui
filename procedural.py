@@ -6,9 +6,10 @@ in its parent's space, in Blender units. :func:`helper_recipe` converts a row in
 rest-relative recipe for the preview and for Build, which writes Helper bone nodes.
 
 Helper bones on a Rigify deform rig follow the control rig through constraints, which would
-override a preview. Live preview and Pose mute the enabled constraints of the bones they pose and
-record them on the row, so turning the preview off (or Restore constraints) unmutes exactly
-those, also after the .blend is saved and reopened.
+override a preview. Live preview (one switch for every helper of the rig) mutes the enabled
+constraints of the helpers it poses and records them on their rows, so turning it off (or Restore
+constraints) unmutes exactly those, also after the .blend is saved and reopened. It leaves the
+active bone in Pose Mode alone, so a helper can be posed by hand and recorded into a trigger.
 """
 
 from pathlib import Path
@@ -18,7 +19,7 @@ import bpy
 import numpy as np
 from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
-from mathutils import Euler, Matrix, Vector
+from mathutils import Matrix
 
 from .sourceio_api import sourceio_module
 
@@ -104,24 +105,15 @@ def capture_trigger(row, trigger, rig):
     trigger.helper_location = local.translation - Matrix(_rest_local(helper.bone).tolist()).translation
 
 
-def pose_trigger(row, trigger, rig):
-    """Pose the control and helper bones like a trigger, through their pose channels."""
-    helper, control = _helper_bones(row, rig)
-    for bone, rotation, offset in ((control, trigger.control_rotation, (0, 0, 0)),
-                                   (helper, trigger.helper_rotation, trigger.helper_location)):
-        rest = Matrix(_rest_local(bone).tolist())
-        local = Matrix.LocRotScale(rest.translation + Vector(offset), Euler(rotation, 'XYZ'), None)
-        rig.pose.bones[bone.name].matrix_basis = rest.inverted() @ local
-
-
-def preview_helper(row, rig):
-    """Pose a row's helper from its control the way the game does; returns ``(changed, shares)``."""
+def preview_helper(row, rig, pose=True):
+    """Evaluate a row's helper from its control the way the game does and, with ``pose``, pose
+    it so. Returns ``(pose changed, trigger shares)``."""
     recipe = helper_recipe(row, rig)
     helper, control = rig.pose.bones[recipe.bone], rig.pose.bones[recipe.control]
     helper_rest = _rest_local(helper.bone)
     result = _bones_math().evaluate_helper(recipe, helper_rest, _rest_local(control.bone), np.array(_local(control)))
     basis = np.linalg.inv(helper_rest) @ result.matrix
-    if np.allclose(np.array(helper.matrix_basis), basis, atol=1e-6):
+    if not pose or np.allclose(np.array(helper.matrix_basis), basis, atol=1e-6):
         return False, result.weights
     helper.matrix_basis = Matrix(basis.tolist())
     return True, result.weights
@@ -241,29 +233,35 @@ def preview_shares(row):
     return _preview_state.get(row.as_pointer(), ((), None))
 
 
+def posed_by_hand(row, rig):
+    """The row's helper is the active bone of ``rig`` in Pose Mode: Live preview leaves it to
+    the user, so it can be posed and recorded."""
+    active = rig.data.bones.active
+    return rig.mode == 'POSE' and active is not None and active.name == row.bone.strip()
+
+
 def update_previews(scene):
-    """Pose every live-previewed helper of ``scene`` from its control the way the game does.
+    """With Live preview on, pose every helper of ``scene`` from its control the way the game
+    does (except one being posed by hand).
 
     Returns whether a pose or a displayed share changed.
     """
     global _previewing
     settings = getattr(scene, 'sio_character', None)
-    if _previewing or settings is None:
+    if _previewing or settings is None or not settings.helper_preview:
         return False
     _previewing = True
     changed = False
     try:
         rig = settings.rig
         for row in settings.helpers:
-            if not row.live_preview:
-                continue
             key = row.as_pointer()
             before = _preview_state.get(key)
             try:
                 if rig is None:
                     raise ValueError('Pick the rig in Model Setup')
                 mute_constraints(row, rig, (row.bone.strip(),))
-                pose_changed, shares = preview_helper(row, rig)
+                pose_changed, shares = preview_helper(row, rig, pose=not posed_by_hand(row, rig))
                 changed |= pose_changed
                 _preview_state[key] = (shares, None)
             except ValueError as exc:
@@ -274,17 +272,28 @@ def update_previews(scene):
     return changed
 
 
-def preview_toggled(row, scene):
-    """Live preview switched: start posing the helper, or give it back to its constraints."""
-    if row.live_preview:
-        update_previews(scene)
-        return
+def release_helper(row, scene):
+    """Give a row's helper back to its constraints: unmute what the preview muted and clear its
+    pose. Returns the records that couldn't be restored (see :func:`restore_constraints`)."""
     _preview_state.pop(row.as_pointer(), None)
     rig = row.muted_rig or scene.sio_character.rig
-    restore_constraints(row)
+    left = restore_constraints(row)
     helper = rig.pose.bones.get(row.bone.strip()) if rig else None
     if helper is not None:
         helper.matrix_basis = Matrix.Identity(4)
+    return left
+
+
+def preview_toggled(scene):
+    """Live preview switched: start posing the helpers, or give them back to their constraints.
+
+    Returns the ``(bone, constraint)`` records that couldn't be restored.
+    """
+    settings = scene.sio_character
+    if settings.helper_preview:
+        update_previews(scene)
+        return []
+    return [record for row in settings.helpers for record in release_helper(row, scene)]
 
 
 @persistent
@@ -318,16 +327,53 @@ def active_helper(settings):
     return settings.helpers[index] if 0 <= index < len(settings.helpers) else None
 
 
-def release_helper(row, scene):
-    """Stop a row's preview and unmute every constraint it muted; returns the records it
-    couldn't restore (see :func:`restore_constraints`)."""
-    if row.live_preview:
-        row.live_preview = False  # its update restores the constraints
-    return restore_constraints(row)
+_TRIGGER_FIELDS = ('tolerance', 'control_rotation', 'helper_rotation', 'helper_location')
+
+
+def mirror_helper(settings, row):
+    """Write the row's helper onto the opposite side's bones (``.L`` / ``.R``, ``Left`` / ``Right``
+    and so on), replacing a row for that helper. Returns the mirrored helper's name.
+
+    The rig is assumed symmetric across its X axis: a rotation (x, y, z) becomes (x, -y, -z)
+    and an offset (x, y, z) becomes (-x, y, z) in the opposite bones' frames.
+    """
+    rig = settings.rig
+    if rig is None:
+        raise ValueError('Pick the rig in Model Setup first')
+    source = row.bone.strip()
+    bone, control = (bpy.utils.flip_name(name.strip()) for name in (row.bone, row.control_bone))
+    if bone == source:
+        raise ValueError(f'{source} has no left/right name to mirror')
+    missing = [name for name in (bone, control) if name not in rig.data.bones]
+    if missing:
+        raise ValueError(f'{rig.name} has no {", ".join(missing)} to mirror {source} onto')
+    triggers = [(t.tolerance, tuple(t.control_rotation), tuple(t.helper_rotation), tuple(t.helper_location))
+                for t in row.triggers]
+    # Read before adding: adding to the collection can move ``row`` in memory.
+    index = next((i for i, other in enumerate(settings.helpers) if other.bone.strip() == bone), None)
+    if index is None:
+        settings.helpers.add()
+        index = len(settings.helpers) - 1
+    target = settings.helpers[index]
+    target.bone, target.control_bone = bone, control
+    target.triggers.clear()
+    for tolerance, (cx, cy, cz), (hx, hy, hz), (lx, ly, lz) in triggers:
+        trigger = target.triggers.add()
+        trigger.tolerance = tolerance
+        trigger.control_rotation = (cx, -cy, -cz)
+        trigger.helper_rotation = (hx, -hy, -hz)
+        trigger.helper_location = (-lx, ly, lz)
+    target.trigger_index = 0
+    return bone
+
+
+def _unresolved(left):
+    return ', '.join(f'{bone}: {name}' for bone, name in left)
 
 
 class SCB_OT_HelperEdit(bpy.types.Operator):
-    """Add or remove a procedural helper bone, or give its bones back to their constraints"""
+    """Add, remove or mirror a procedural helper bone, or give the helpers back to their
+    constraints"""
     bl_idname = 'sio_character.helper_edit'
     bl_label = 'Edit helper bones'
     bl_options = {'REGISTER', 'UNDO'}
@@ -335,8 +381,10 @@ class SCB_OT_HelperEdit(bpy.types.Operator):
     action: bpy.props.EnumProperty(items=(
         ('ADD', 'Add', 'Add a helper bone; pick its helper and control bones below'),
         ('REMOVE', 'Remove', 'Remove the selected helper bone (its constraints are restored)'),
+        ('MIRROR', 'Mirror', 'Copy the selected helper onto the opposite side (.L / .R), mirrored; '
+                             'replaces that side\'s helper'),
         ('RESTORE', 'Restore constraints',
-         'Turn off Live preview and unmute the constraints Live preview and Pose muted'),
+         'Turn off Live preview and unmute the constraints it muted'),
     ))
 
     @classmethod
@@ -350,37 +398,46 @@ class SCB_OT_HelperEdit(bpy.types.Operator):
             settings.helpers.add()
             settings.helper_index = len(settings.helpers) - 1
             return {'FINISHED'}
+        if self.action == 'RESTORE':
+            settings.helper_preview = False  # its update restores what it can
+            left = [record for row in settings.helpers for record in restore_constraints(row)]
+            if left:
+                self.report({'WARNING'}, f'Not found, so still muted (rename them back and '
+                                         f'Restore again): {_unresolved(left)}')
+            return {'FINISHED'}
         row = active_helper(settings)
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}
+        if self.action == 'MIRROR':
+            try:
+                name = mirror_helper(settings, row)
+            except ValueError as exc:
+                self.report({'ERROR'}, str(exc))
+                return {'CANCELLED'}
+            self.report({'INFO'}, f'Mirrored onto {name}')
+            return {'FINISHED'}
         left = release_helper(row, context.scene)
         if left:
-            muted = ', '.join(f'{bone}: {name}' for bone, name in left)
-            self.report({'WARNING'}, f'Not found, so still muted (unmute them by hand): {muted}'
-                        if self.action == 'REMOVE' else
-                        f'Not found, so still muted (rename them back and Restore again): {muted}')
-        if self.action == 'REMOVE':
-            settings.helpers.remove(settings.helper_index)
-            settings.helper_index = min(settings.helper_index, len(settings.helpers) - 1)
+            self.report({'WARNING'}, f'Not found, so still muted (unmute them by hand): {_unresolved(left)}')
+        settings.helpers.remove(settings.helper_index)
+        settings.helper_index = min(settings.helper_index, len(settings.helpers) - 1)
         return {'FINISHED'}
 
 
 class SCB_OT_HelperTrigger(bpy.types.Operator):
-    """Add, recapture, pose or remove a trigger of the selected helper bone"""
+    """Add, remove or record a trigger of the selected helper bone"""
     bl_idname = 'sio_character.helper_trigger'
     bl_label = 'Edit helper triggers'
     bl_options = {'REGISTER', 'UNDO'}
 
     action: bpy.props.EnumProperty(items=(
-        ('ADD', 'Add', 'Add a trigger from the current pose of the control and helper bones '
-                       '(constraints included: pose the control rig and its helper motion is recorded)'),
-        ('UPDATE', 'Update', 'Replace the trigger with the current pose of the control and helper bones'),
-        ('POSE', 'Pose', 'Pose the control and helper bones like the trigger, muting their '
-                         'constraints (Restore constraints unmutes them)'),
-        ('REMOVE', 'Remove', 'Remove the trigger'),
+        ('ADD', 'Add', 'Add a copy of the selected trigger; pose the bones and Record it'),
+        ('REMOVE', 'Remove', 'Remove the selected trigger'),
+        ('RECORD', 'Record', 'Store the current pose of the control and helper bones in the '
+                             'selected trigger. With Live preview on, select the helper in Pose '
+                             'Mode first: the preview leaves the active helper to you'),
     ))
-    index: bpy.props.IntProperty(default=-1, options={'SKIP_SAVE'})
 
     @classmethod
     def description(cls, context, properties):
@@ -393,13 +450,28 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}
-        index = self.index if self.index >= 0 else row.trigger_index
-        if self.action != 'ADD' and not 0 <= index < len(row.triggers):
-            self.report({'ERROR'}, f'{row.bone or "The helper"} has no trigger {index + 1}')
+        index = row.trigger_index
+        has_trigger = 0 <= index < len(row.triggers)
+        if self.action == 'ADD':
+            limit = _bones_math().MAX_TRIGGERS
+            if len(row.triggers) >= limit:
+                self.report({'ERROR'}, f'Source allows at most {limit} triggers')
+                return {'CANCELLED'}
+            # Plain values: adding to the collection can move the selected trigger in memory.
+            values = [value if isinstance(value, float) else tuple(value)
+                      for value in (getattr(row.triggers[index], name) for name in _TRIGGER_FIELDS)
+                      ] if has_trigger else ()
+            trigger = row.triggers.add()
+            for name, value in zip(_TRIGGER_FIELDS, values):
+                setattr(trigger, name, value)
+            row.trigger_index = len(row.triggers) - 1
+            return {'FINISHED'}
+        if not has_trigger:
+            self.report({'ERROR'}, f'{row.bone or "The helper"} has no trigger selected')
             return {'CANCELLED'}
         if self.action == 'REMOVE':
             row.triggers.remove(index)
-            row.trigger_index = min(row.trigger_index, len(row.triggers) - 1)
+            row.trigger_index = min(index, len(row.triggers) - 1)
             return {'FINISHED'}
         rig = settings.rig
         if rig is None:
@@ -407,32 +479,15 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
             return {'CANCELLED'}
         try:
             _helper_bones(row, rig)
-            if self.action == 'POSE':
-                mute_constraints(row, rig, (row.control_bone.strip(), row.bone.strip()))
         except ValueError as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
-        if self.action == 'POSE':
-            pose_trigger(row, row.triggers[index], rig)
-            row.trigger_index = index
-            context.view_layer.update()
-            return {'FINISHED'}
-        if row.live_preview:
-            self.report({'ERROR'}, 'Turn off Live preview to record a trigger: it is posing the helper')
+        if settings.helper_preview and not posed_by_hand(row, rig):
+            self.report({'ERROR'}, f'Live preview is posing {row.bone}: select it in Pose Mode to '
+                                   'pose it by hand, or turn Live preview off')
             return {'CANCELLED'}
-        if self.action == 'ADD':
-            limit = _bones_math().MAX_TRIGGERS
-            if len(row.triggers) >= limit:
-                self.report({'ERROR'}, f'Source allows at most {limit} triggers')
-                return {'CANCELLED'}
-            trigger = row.triggers.add()
-            if len(row.triggers) > 1:
-                trigger.tolerance = row.triggers[-2].tolerance
-            index = len(row.triggers) - 1
-        trigger = row.triggers[index]
-        row.trigger_index = index
         context.view_layer.update()
-        capture_trigger(row, trigger, rig)
+        capture_trigger(row, row.triggers[index], rig)
         return {'FINISHED'}
 
 

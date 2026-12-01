@@ -11,7 +11,7 @@ from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_con
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
-from .procedural import active_helper, preview_shares
+from .procedural import active_helper, posed_by_hand, preview_shares
 from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
                    split_into_own_bodygroup, unique_bodygroup_name)
 
@@ -90,15 +90,17 @@ class SCB_UL_choices(bpy.types.UIList):
 
 class SCB_UL_helpers(bpy.types.UIList):
     """Helper bones: helper and trigger count; an error icon when the rig lacks the helper or
-    control bone, an eye while Live preview is on."""
+    control bone or the live preview can't pose it."""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_property):
         rig = data.rig
         missing = rig is not None and any(name.strip() not in rig.data.bones
                                           for name in (item.bone, item.control_bone))
+        error = data.helper_preview and preview_shares(item)[1]
         split = layout.split(factor=0.8)
-        split.label(text=item.bone or '(pick the helper)', icon='ERROR' if missing else 'BONE_DATA')
-        split.label(text=str(len(item.triggers)), icon='HIDE_OFF' if item.live_preview else 'NONE')
+        split.label(text=item.bone or '(pick the helper)',
+                    icon='ERROR' if missing or error else 'BONE_DATA')
+        split.label(text=str(len(item.triggers)))
 
     def draw_filter(self, context, layout):
         """No filter or sort options: Build writes the list order."""
@@ -111,7 +113,7 @@ class SCB_UL_triggers(bpy.types.UIList):
                   index=0, flt_flag=0):
         split = layout.split(factor=0.6)
         shares, _ = preview_shares(data)
-        if data.live_preview and index < len(shares):
+        if context.scene.sio_character.helper_preview and index < len(shares):
             split.label(text=f'{index + 1}: {shares[index]:.0%}',
                         icon='KEYFRAME_HLT' if shares[index] else 'KEYFRAME')
         else:
@@ -601,17 +603,24 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
         settings = context.scene.sio_character
         layout = self.layout
         edit = 'sio_character.helper_edit'
+        rig = settings.rig
+        line = layout.row(align=True)
+        line.prop(settings, 'helper_preview', toggle=True,
+                  icon='HIDE_OFF' if settings.helper_preview else 'HIDE_ON')
+        sub = line.row(align=True)
+        sub.enabled = settings.helper_preview or any(row.muted for row in settings.helpers)
+        sub.operator(edit, text='Restore', icon='CONSTRAINT_BONE').action = 'RESTORE'
         line = layout.row()
         line.template_list('SCB_UL_helpers', '', settings, 'helpers', settings, 'helper_index', rows=3)
         col = line.column(align=True)
         col.operator(edit, text='', icon='ADD').action = 'ADD'
         col.operator(edit, text='', icon='REMOVE').action = 'REMOVE'
         col.separator()
+        col.operator(edit, text='', icon='MOD_MIRROR').action = 'MIRROR'
         col.operator('sio_character.import_vrd', text='', icon='IMPORT')
         row = active_helper(settings)
         if row is None:
             return
-        rig = settings.rig
         col = layout.column()
         col.use_property_split = True
         col.use_property_decorate = False
@@ -620,28 +629,25 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
                 col.prop_search(row, name, rig.data, 'bones')
             else:
                 col.prop(row, name)
-        line = layout.row(align=True)
-        line.prop(row, 'live_preview', toggle=True, icon='HIDE_OFF' if row.live_preview else 'HIDE_ON')
-        sub = line.row(align=True)
-        sub.enabled = row.live_preview or bool(row.muted)
-        sub.operator(edit, text='Restore', icon='CONSTRAINT_BONE').action = 'RESTORE'
         shares, error = preview_shares(row)
-        if row.live_preview and error:
-            layout.label(text=error, icon='ERROR')
-        elif row.live_preview and shares and not any(shares):
-            layout.label(text='No trigger in range: the game uses trigger 1', icon='INFO')
+        if settings.helper_preview:
+            if error:
+                layout.label(text=error, icon='ERROR')
+            elif rig is not None and posed_by_hand(row, rig):
+                layout.label(text='Posed by hand: Record stores it', icon='HAND')
+            elif shares and not any(shares):
+                layout.label(text='No trigger in range: the game uses trigger 1', icon='INFO')
         trigger_op = 'sio_character.helper_trigger'
         line = layout.row()
         line.template_list('SCB_UL_triggers', '', row, 'triggers', row, 'trigger_index', rows=3)
         col = line.column(align=True)
         col.operator(trigger_op, text='', icon='ADD').action = 'ADD'
         col.operator(trigger_op, text='', icon='REMOVE').action = 'REMOVE'
-        col.separator()
-        col.operator(trigger_op, text='', icon='ARMATURE_DATA').action = 'POSE'
-        col.operator(trigger_op, text='', icon='FILE_REFRESH').action = 'UPDATE'
         if not 0 <= row.trigger_index < len(row.triggers):
             return
         trigger = row.triggers[row.trigger_index]
+        layout.operator(trigger_op, text=f'Record pose to trigger {row.trigger_index + 1}',
+                        icon='REC').action = 'RECORD'
         col = layout.column()
         col.use_property_split = True
         col.use_property_decorate = False

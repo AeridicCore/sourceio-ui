@@ -160,19 +160,24 @@ def make_eye_scene():
     }
 
 
-#: ``bone: (head, tail, parent)`` of the arm in :func:`make_helper_scene` (a Rigify-like chain).
+#: ``bone: (head, tail, parent)`` of the right arm in :func:`make_helper_scene` (a Rigify-like
+#: chain); the left arm mirrors it across X.
 ARM_BONES = {
-    'DEF-upper_arm.R': ((0, 0, 1), (0, 0.3, 1), 'root'),
-    'DEF-upper_arm.R.001': ((0, 0.15, 1), (0, 0.3, 1), 'DEF-upper_arm.R'),
-    'DEF-forearm.R': ((0, 0.3, 1), (0, 0.6, 1), 'DEF-upper_arm.R'),
-    'DEF-forearm.R.001': ((0, 0.45, 1), (0, 0.6, 1), 'DEF-forearm.R'),
-    'DEF-hand.R': ((0, 0.6, 1), (0.05, 0.7, 1), 'DEF-forearm.R'),  # tilted: its rest local isn't identity
+    'DEF-upper_arm.R': ((-0.2, 0, 1), (-0.2, 0.3, 1), 'root'),
+    'DEF-upper_arm.R.001': ((-0.2, 0.15, 1), (-0.2, 0.3, 1), 'DEF-upper_arm.R'),
+    'DEF-forearm.R': ((-0.2, 0.3, 1), (-0.2, 0.6, 1), 'DEF-upper_arm.R'),
+    'DEF-forearm.R.001': ((-0.2, 0.45, 1), (-0.2, 0.6, 1), 'DEF-forearm.R'),
+    'DEF-hand.R': ((-0.2, 0.6, 1), (-0.15, 0.7, 1.02), 'DEF-forearm.R'),  # tilted: rest local isn't identity
 }
+ARM_BONES.update({
+    name.replace('.R', '.L'): ((-head[0], *head[1:]), (-tail[0], *tail[1:]), parent.replace('.R', '.L'))
+    for name, (head, tail, parent) in ARM_BONES.items()})
 #: Dot-free exported names, as bip_ify.qci gives the ReVAmped rigs.
 ARM_RENAMES = {
     'DEF-upper_arm.R': 'bip_upperArm_R', 'DEF-upper_arm.R.001': 'hlp_upperarm_R',
     'DEF-forearm.R': 'bip_lowerArm_R', 'DEF-forearm.R.001': 'hlp_forearm_R', 'DEF-hand.R': 'bip_hand_R',
 }
+ARM_RENAMES.update({name.replace('.R', '.L'): target[:-1] + 'L' for name, target in ARM_RENAMES.items()})
 
 
 def make_helper_scene():

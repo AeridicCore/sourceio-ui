@@ -197,9 +197,9 @@ class SCB_HelperTrigger(bpy.types.PropertyGroup):
                     "trigger: the VRD's target position divided by Scale")
 
 
-def _live_preview_changed(row, context):
+def _helper_preview_changed(_settings, context):
     from .procedural import preview_toggled
-    preview_toggled(row, context.scene)
+    preview_toggled(context.scene)
 
 
 class SCB_Helper(bpy.types.PropertyGroup):
@@ -209,10 +209,6 @@ class SCB_Helper(bpy.types.PropertyGroup):
         name='Control', description='Bone whose rotation, relative to its parent, selects the triggers')
     triggers: CollectionProperty(type=SCB_HelperTrigger)
     trigger_index: IntProperty()
-    live_preview: BoolProperty(
-        name='Live preview', update=_live_preview_changed,
-        description="Pose the helper from the control bone the way the game will, muting the "
-                    "helper's constraints until it is turned off")
     # 'bone<TAB>constraint' lines of the constraints this add-on muted on muted_rig, so exactly
     # those are unmuted, whatever the Rig setting is by then.
     muted: StringProperty(options={'HIDDEN'})
@@ -289,6 +285,11 @@ class SCB_Settings(bpy.types.PropertyGroup):
         description='Size of the iris texture on the eyes; 100%: the measured or baked size')
     helpers: CollectionProperty(type=SCB_Helper)
     helper_index: IntProperty()
+    helper_preview: BoolProperty(
+        name='Live preview', update=_helper_preview_changed,
+        description="Pose every helper from its control bone the way the game will, muting the "
+                    "helpers' constraints until it is turned off. The active bone in Pose Mode "
+                    'is left to you, so a helper can be posed by hand and recorded')
 
 
 classes = (SCB_MeshRow, SCB_MaterialRow, SCB_BodygroupChoice, SCB_Bodygroup, SCB_HelperTrigger,
