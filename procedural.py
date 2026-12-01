@@ -13,7 +13,7 @@ active bone in Pose Mode alone, so a helper can be posed by hand and recorded in
 """
 
 from contextlib import contextmanager
-from math import degrees
+from math import degrees, radians
 from pathlib import Path
 
 import bpy
@@ -110,15 +110,47 @@ def vrd_values(row, rig, scale):
     return values
 
 
+def _clean_rotation(values):
+    """Float noise of matrix round trips removed: degrees to 4 decimals, no -0."""
+    return tuple(radians(round(degrees(float(v)), 4)) + 0.0 for v in values)
+
+
+def _clean_location(values):
+    """Float noise removed: Blender units to 6 decimals (a micrometre), no -0."""
+    return tuple(round(float(v), 6) + 0.0 for v in values)
+
+
 def capture_trigger(row, trigger, rig):
     """Store the current pose of the control and helper bones in a trigger, as their change
     from rest."""
     math = _bones_math()
     helper, control = _helper_bones(row, rig)
     pose = rig.pose.bones
-    trigger.control_rotation = math.pose_delta(_rest_local(control), np.array(_local(pose[control.name])))[0]
-    trigger.helper_rotation, trigger.helper_location = math.pose_delta(
-        _rest_local(helper), np.array(_local(pose[helper.name])))
+    control_rotation = math.pose_delta(_rest_local(control), np.array(_local(pose[control.name])))[0]
+    helper_rotation, helper_location = math.pose_delta(_rest_local(helper), np.array(_local(pose[helper.name])))
+    trigger.control_rotation = _clean_rotation(control_rotation)
+    trigger.helper_rotation = _clean_rotation(helper_rotation)
+    trigger.helper_location = _clean_location(helper_location)
+
+
+def _vrd_number(value):
+    text = f'{value:.6f}'.rstrip('0').rstrip('.')
+    return '0' if text == '-0' else text
+
+
+def vrd_line(trigger):
+    """A trigger's ``<trigger>`` line as Build writes it to the VRD, or '' when its helper
+    can't be evaluated."""
+    settings = trigger.id_data.sio_character
+    row_index, index = _indices(trigger)
+    try:
+        values = vrd_values(settings.helpers[row_index], settings.rig, settings.model_scale) if settings.rig else ()
+    except ValueError:
+        values = ()
+    if index >= len(values):
+        return ''
+    control, target, position = values[index]
+    return ' '.join(('<trigger>', *map(_vrd_number, (trigger.tolerance, *control, *target, *position))))
 
 
 def preview_helper(row, rig, pose=True):
@@ -175,10 +207,11 @@ def import_vrd(settings, text):
             for item, converted in zip(helper.triggers, recipe.triggers):
                 trigger = row.triggers.add()
                 trigger.tolerance = item.tolerance
-                trigger.control_rotation = converted.control_rotation
-                trigger.helper_rotation = converted.helper_rotation
+                trigger.control_rotation = _clean_rotation(converted.control_rotation)
+                trigger.helper_rotation = _clean_rotation(converted.helper_rotation)
                 # SourceIO counts positions from the rig's rest; here they count from <basepos>.
-                trigger.helper_location = rest_rotation.T @ ((np.array(item.position) - item.basepos) / scale)
+                trigger.helper_location = _clean_location(
+                    rest_rotation.T @ ((np.array(item.position) - item.basepos) / scale))
             row.trigger_index = 0
     return [recipe.bone for recipe in recipes], skipped
 
@@ -435,10 +468,15 @@ def auto_mirror(settings, row):
         mirror_helper(settings, row)
 
 
+def _indices(trigger):
+    """``(row index, trigger index)`` of a trigger, from its data path."""
+    path = trigger.path_from_id()  # sio_character.helpers[3].triggers[1]
+    return tuple(int(part.split(']', 1)[0]) for part in path.split('[')[1:3])
+
+
 def row_of(trigger):
     """The helper row a trigger belongs to."""
-    index = int(trigger.path_from_id().split('helpers[', 1)[1].split(']', 1)[0])
-    return trigger.id_data.sio_character.helpers[index]
+    return trigger.id_data.sio_character.helpers[_indices(trigger)[0]]
 
 
 def _unresolved(left):

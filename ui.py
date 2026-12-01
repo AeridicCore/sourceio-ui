@@ -11,7 +11,7 @@ from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_con
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
-from .procedural import active_helper, posed_by_hand, preview_shares, trigger_shares, vrd_values
+from .procedural import active_helper, posed_by_hand, preview_shares, trigger_shares
 from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
                    split_into_own_bodygroup, unique_bodygroup_name)
 
@@ -649,25 +649,9 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
         col.use_property_decorate = False
         for name in ('control_rotation', 'helper_rotation', 'helper_location', 'tolerance'):
             col.prop(trigger, name)
-        self._vrd_info(layout, row, rig, settings.model_scale)
-
-    @staticmethod
-    def _vrd_info(layout, row, rig, scale):
-        """The selected trigger as it goes into the VRD for SFM, read only."""
-        try:
-            values = vrd_values(row, rig, scale) if rig is not None else None
-        except ValueError:
-            values = None
-        if not values:
-            return
-        control, target, position = values[row.trigger_index]
         box = layout.box()
         box.label(text='Written to the VRD (SFM)', icon='INFO')
-        col = box.column(align=True)
-        for label, numbers in (('Trigger', control), ('Target', target), ('Position', position)):
-            split = col.split(factor=0.3)
-            split.label(text=label)
-            split.label(text='  '.join(f'{value:.3f}' for value in numbers))
+        box.prop(trigger, 'vrd_line', text='')
 
 
 class SCB_PT_build(_Panel, bpy.types.Panel):

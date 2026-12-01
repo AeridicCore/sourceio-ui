@@ -93,6 +93,19 @@ class ImportTest(ProceduralTest):
             self.assertTrue(close(np.ravel(euler_matrix(np.radians(target))), np.ravel(source.rotation)))
             self.assertTrue(close(position, np.array(source.position) - source.basepos, places=3))
 
+    def test_vrd_line_reads_like_the_file(self):
+        text = self.vrd()
+        procedural.import_vrd(self.settings, text)
+        line = self.settings.helpers[0].triggers[1].vrd_line
+        self.assertRegex(line, r'^<trigger> 90( -?\d+(\.\d+)?){9}$')
+        self.assertNotRegex(line, r' -0( |$)')
+        (parsed,) = parse_vrd(f'<helper> a b c d\n<basepos> 0 0 0\n{line}\n')
+        got, want = parsed.triggers[0], parse_vrd(text)[0].triggers[1]
+        self.assertTrue(close(np.ravel(euler_matrix(np.radians(got.trigger))),
+                              np.ravel(euler_matrix(np.radians(want.trigger)))))
+        self.assertTrue(close(np.ravel(got.rotation), np.ravel(want.rotation)))
+        self.assertTrue(close(got.position, np.array(want.position) - want.basepos, places=3))
+
     def test_import_keeps_helpers_on_their_rest_bones_when_basepos_differs(self):
         # A VRD written for slightly other proportions: offsets count from <basepos>, not the rig.
         text = re.sub(r'<basepos> (\S+) (\S+) (\S+)',
@@ -212,6 +225,15 @@ class PreviewTest(HelperRowsTest):
         self.row.trigger_index = 0
         self.assertEqual(bpy.ops.sio_character.helper_trigger(action='RECORD'), {'FINISHED'})
         self.assertTrue(close(self.row.triggers[0].helper_rotation, (0, radians(40), 0)))
+
+    def test_record_leaves_the_axes_you_did_not_turn_at_exactly_zero(self):
+        self.twist_hand(80)
+        self.row.trigger_index = 0
+        bpy.ops.sio_character.helper_trigger(action='RECORD')
+        trigger = self.row.triggers[0]
+        self.assertEqual((trigger.control_rotation[0], trigger.control_rotation[2]), (0.0, 0.0))
+        self.assertEqual((trigger.helper_rotation[0], trigger.helper_rotation[2]), (0.0, 0.0))
+        self.assertEqual(tuple(trigger.helper_location), (0.0, 0.0, 0.0))
 
     def test_record_is_refused_while_the_preview_drives_the_helper(self):
         self.settings.helper_preview = True

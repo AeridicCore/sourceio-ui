@@ -243,13 +243,14 @@ helper, and SourceIO writes the `.vrd` next to the QC.
 | Below | The selected trigger: control and helper pose, tolerance, and what it writes to the VRD (read only). |
 
 The control rotation, helper rotation and helper location are changes from
-the rest pose, as the bones' own pose channels show them in Blender. The box
-at the bottom shows what Build writes to the VRD for SFM: the control's
-rotation relative to its parent (`<trigger>` angles), the helper's rotation
-relative to its parent (target angles) and the helper's move from its rest
-position in Source units (target position, counted from `<basepos>`). Angles
-past ±90° up or down can show as an equivalent set of angles, the same
-rotation.
+the rest pose, as the bones' own pose channels show them in Blender. Record
+rounds them to 0.0001° and 0.001 mm, so axes you didn't turn stay at exactly
+0. The box at the bottom shows the trigger's `<trigger>` line as Build writes
+it to the VRD for SFM (read only; widen the sidebar to see all of it):
+tolerance, the control's rotation relative to its
+parent, the helper's rotation relative to its parent, and the helper's move
+from its rest position in Source units (counted from `<basepos>`). Angles past
+±90° up or down can show as an equivalent set of angles, the same rotation.
 
 **Fixing a trigger by hand.** Turn on Live preview. Pose the control (through
 the control rig is fine), select the trigger, then select the helper bone in

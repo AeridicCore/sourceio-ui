@@ -186,6 +186,11 @@ def _helper_changed(row, _context):
     auto_mirror(row.id_data.sio_character, row)
 
 
+def _vrd_line(trigger):
+    from .procedural import vrd_line
+    return vrd_line(trigger)
+
+
 class SCB_HelperTrigger(bpy.types.PropertyGroup):
     """One VRD ``<trigger>`` as pose changes from rest (what pose bones show); see
     procedural.vrd_values for what it writes to the VRD. Edits are copied onto the opposite
@@ -205,6 +210,9 @@ class SCB_HelperTrigger(bpy.types.PropertyGroup):
         name='Helper location', size=3, subtype='TRANSLATION', update=_trigger_changed,
         description='Helper bone location relative to its rest pose, in its rest bone space, '
                     'at this trigger')
+    vrd_line: StringProperty(
+        name='VRD line', get=lambda self: _vrd_line(self),
+        description='The <trigger> line Build writes to the VRD for SFM (read only)')
 
 
 def _helper_preview_changed(_settings, context):
