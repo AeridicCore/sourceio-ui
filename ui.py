@@ -11,7 +11,7 @@ from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_con
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
-from .procedural import active_helper, posed_by_hand, preview_shares
+from .procedural import active_helper, posed_by_hand, preview_shares, trigger_shares, vrd_values
 from .scan import (assign_to_bodygroup, mesh_shapes, remove_bodygroup,
                    split_into_own_bodygroup, unique_bodygroup_name)
 
@@ -107,18 +107,16 @@ class SCB_UL_helpers(bpy.types.UIList):
 
 
 class SCB_UL_triggers(bpy.types.UIList):
-    """A helper's triggers: number, share of the live preview blend, tolerance."""
+    """A helper's triggers and each one's part of the blend for the current pose."""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_property,
                   index=0, flt_flag=0):
+        rig = context.scene.sio_character.rig
+        shares = trigger_shares(data, rig) if rig is not None else None
         split = layout.split(factor=0.6)
-        shares, _ = preview_shares(data)
-        if context.scene.sio_character.helper_preview and index < len(shares):
-            split.label(text=f'{index + 1}: {shares[index]:.0%}',
-                        icon='KEYFRAME_HLT' if shares[index] else 'KEYFRAME')
-        else:
-            split.label(text=f'Trigger {index + 1}')
-        split.prop(item, 'tolerance', text='', emboss=False)
+        split.label(text=f'Trigger {index + 1}')
+        if shares is not None and index < len(shares):
+            split.label(text=f'{shares[index]:.0%}', icon='KEYFRAME_HLT' if shares[index] else 'KEYFRAME')
 
     def draw_filter(self, context, layout):
         """No filter or sort options: trigger numbers must match the VRD."""
@@ -616,7 +614,7 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
         col.operator(edit, text='', icon='ADD').action = 'ADD'
         col.operator(edit, text='', icon='REMOVE').action = 'REMOVE'
         col.separator()
-        col.operator(edit, text='', icon='MOD_MIRROR').action = 'MIRROR'
+        col.operator('sio_character.helper_trigger', text='', icon='REC').action = 'RECORD'
         col.operator('sio_character.import_vrd', text='', icon='IMPORT')
         row = active_helper(settings)
         if row is None:
@@ -629,14 +627,14 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
                 col.prop_search(row, name, rig.data, 'bones')
             else:
                 col.prop(row, name)
-        shares, error = preview_shares(row)
-        if settings.helper_preview:
-            if error:
-                layout.label(text=error, icon='ERROR')
-            elif rig is not None and posed_by_hand(row, rig):
-                layout.label(text='Posed by hand: Record stores it', icon='HAND')
-            elif shares and not any(shares):
-                layout.label(text='No trigger in range: the game uses trigger 1', icon='INFO')
+        _, error = preview_shares(row)
+        shares = trigger_shares(row, rig) if rig is not None else None
+        if settings.helper_preview and error:
+            layout.label(text=error, icon='ERROR')
+        elif settings.helper_preview and rig is not None and posed_by_hand(row, rig):
+            layout.label(text='Posed by hand: Record stores it', icon='HAND')
+        elif shares and not any(shares):
+            layout.label(text='No trigger in range: the game uses trigger 1', icon='INFO')
         trigger_op = 'sio_character.helper_trigger'
         line = layout.row()
         line.template_list('SCB_UL_triggers', '', row, 'triggers', row, 'trigger_index', rows=3)
@@ -646,13 +644,30 @@ class SCB_PT_procedural(_Panel, bpy.types.Panel):
         if not 0 <= row.trigger_index < len(row.triggers):
             return
         trigger = row.triggers[row.trigger_index]
-        layout.operator(trigger_op, text=f'Record pose to trigger {row.trigger_index + 1}',
-                        icon='REC').action = 'RECORD'
         col = layout.column()
         col.use_property_split = True
         col.use_property_decorate = False
-        for name in ('tolerance', 'control_rotation', 'helper_rotation', 'helper_location'):
+        for name in ('control_rotation', 'helper_rotation', 'helper_location', 'tolerance'):
             col.prop(trigger, name)
+        self._vrd_info(layout, row, rig, settings.model_scale)
+
+    @staticmethod
+    def _vrd_info(layout, row, rig, scale):
+        """The selected trigger as it goes into the VRD for SFM, read only."""
+        try:
+            values = vrd_values(row, rig, scale) if rig is not None else None
+        except ValueError:
+            values = None
+        if not values:
+            return
+        control, target, position = values[row.trigger_index]
+        box = layout.box()
+        box.label(text='Written to the VRD (SFM)', icon='INFO')
+        col = box.column(align=True)
+        for label, numbers in (('Trigger', control), ('Target', target), ('Position', position)):
+            split = col.split(factor=0.3)
+            split.label(text=label)
+            split.label(text='  '.join(f'{value:.3f}' for value in numbers))
 
 
 class SCB_PT_build(_Panel, bpy.types.Panel):

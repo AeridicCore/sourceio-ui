@@ -70,23 +70,28 @@ class ProceduralTest(unittest.TestCase):
 
 
 class ImportTest(ProceduralTest):
-    def test_import_keeps_the_vrd_angles_and_offsets_in_blender_units(self):
-        text = self.vrd()
-        imported, skipped = procedural.import_vrd(self.settings, text)
+    def test_import_stores_the_pose_change_from_rest_in_blender_units(self):
+        imported, skipped = procedural.import_vrd(self.settings, self.vrd())
         self.assertEqual(imported, ['DEF-forearm.R.001'])
         self.assertEqual(skipped, ['DEF-RightHam.001'])
         (row,) = self.settings.helpers
         self.assertEqual((row.bone, row.control_bone), ('DEF-forearm.R.001', 'DEF-hand.R'))
-        source = parse_vrd(text)[0].triggers
         self.assertEqual(len(row.triggers), 2)
-        for trigger, vrd_trigger, want in zip(row.triggers, source, FOREARM.triggers):
+        for trigger, want in zip(row.triggers, FOREARM.triggers):
             self.assertAlmostEqual(trigger.tolerance, want.tolerance, places=4)
-            # The VRD's own numbers: the control's rotation relative to its parent.
-            self.assertTrue(close(np.degrees(trigger.control_rotation), vrd_trigger.trigger, places=3))
-        # The helper's rest is unrotated in its parent, so its VRD angles are the pose rotations.
-        self.assertTrue(close(row.triggers[1].helper_rotation, (0, radians(40), 0)))
-        self.assertTrue(close(row.triggers[0].helper_location, (0, 0, 0), places=6))
-        self.assertTrue(close(row.triggers[1].helper_location, (0, 0.01, 0), places=5))
+            self.assertTrue(close(trigger.control_rotation, want.control_rotation))
+            self.assertTrue(close(trigger.helper_rotation, want.helper_rotation))
+            self.assertTrue(close(trigger.helper_location, want.helper_location, places=5))
+
+    def test_vrd_values_are_what_the_triggers_write_for_sfm(self):
+        text = self.vrd()
+        procedural.import_vrd(self.settings, text)
+        values = procedural.vrd_values(self.settings.helpers[0], self.rig, SCALE)
+        for (control, target, position), source in zip(values, parse_vrd(text)[0].triggers):
+            self.assertTrue(close(np.ravel(euler_matrix(np.radians(control))),
+                                  np.ravel(euler_matrix(np.radians(source.trigger)))))
+            self.assertTrue(close(np.ravel(euler_matrix(np.radians(target))), np.ravel(source.rotation)))
+            self.assertTrue(close(position, np.array(source.position) - source.basepos, places=3))
 
     def test_import_keeps_helpers_on_their_rest_bones_when_basepos_differs(self):
         # A VRD written for slightly other proportions: offsets count from <basepos>, not the rig.
@@ -127,7 +132,11 @@ class HelperRowsTest(ProceduralTest):
         super().setUp()
         procedural.import_vrd(self.settings, self.vrd((UPPER_ARM, FOREARM)))
         self.settings.helper_index = 1
-        self.row = self.settings.helpers[1]  # DEF-forearm.R.001
+
+    @property
+    def row(self):
+        """DEF-forearm.R.001's row, looked up afresh: mirroring can add rows and move it."""
+        return self.settings.helpers[1]
 
     def pose(self, name, rotation, location=(0, 0, 0)):
         bone = self.rig.pose.bones[name]
@@ -194,8 +203,7 @@ class PreviewTest(HelperRowsTest):
         self.assertEqual(bpy.ops.sio_character.helper_trigger(action='RECORD'), {'FINISHED'})
         self.assertEqual(len(self.row.triggers), 2)
         trigger = self.row.triggers[1]
-        want = self.rest_local('DEF-hand.R').to_3x3() @ Euler((0, radians(80), 0)).to_matrix()
-        self.assertTrue(close(np.ravel(Euler(trigger.control_rotation).to_matrix()), np.ravel(want)))
+        self.assertTrue(close(trigger.control_rotation, (0, radians(80), 0)))
         self.assertTrue(close(trigger.helper_rotation, (0, radians(25), 0)))
         self.assertTrue(close(trigger.helper_location, (0, 0.002, 0), places=6))
 
@@ -219,6 +227,24 @@ class PreviewTest(HelperRowsTest):
         new, source = self.row.triggers[2], self.row.triggers[1]
         for name in ('tolerance', 'control_rotation', 'helper_rotation', 'helper_location'):
             self.assertTrue(close(np.ravel(getattr(new, name)), np.ravel(getattr(source, name))))
+
+    def test_trigger_shares_follow_the_pose_without_live_preview(self):
+        self.twist_hand(80)
+        self.assertTrue(close(procedural.trigger_shares(self.row, self.rig), (0.0, 1.0)))
+
+    def test_selecting_a_helper_or_control_bone_selects_its_row(self):
+        bpy.context.view_layer.objects.active = self.rig
+        self.settings.helper_index = 0
+        self.rig.data.bones.active = self.rig.data.bones['DEF-hand.R']  # the forearm helper's control
+        procedural.sync_active_helper(self.scene)
+        self.assertEqual(self.settings.helper_index, 1)
+        self.rig.data.bones.active = self.rig.data.bones['DEF-upper_arm.R.001']
+        procedural.sync_active_helper(self.scene)
+        self.assertEqual(self.settings.helper_index, 0)
+        # A row picked in the list stays picked while the active bone doesn't change.
+        self.settings.helper_index = 1
+        procedural.sync_active_helper(self.scene)
+        self.assertEqual(self.settings.helper_index, 1)
 
     def test_removing_a_previewed_helper_restores_its_constraints(self):
         self.settings.helper_preview = True
@@ -259,15 +285,18 @@ class PreviewTest(HelperRowsTest):
 
 
 class MirrorTest(HelperRowsTest):
-    def mirror(self):
-        self.assertEqual(bpy.ops.sio_character.helper_edit(action='MIRROR'), {'FINISHED'})
-        return next(row for row in self.settings.helpers if row.bone == 'DEF-forearm.L.001')
+    def left(self):
+        return next((row for row in self.settings.helpers if row.bone == 'DEF-forearm.L.001'), None)
 
-    def test_mirror_writes_the_opposite_helper_with_mirrored_values(self):
+    def test_import_keeps_the_file_as_it_is(self):
+        self.assertIsNone(self.left())
+
+    def test_editing_a_trigger_mirrors_the_helper_onto_the_opposite_side(self):
         self.row.triggers[1].helper_location = (0.003, 0.01, 0.004)
-        left = self.mirror()
+        right, left = self.settings.helpers[1], self.left()
         self.assertEqual(left.control_bone, 'DEF-hand.L')
-        for got, want in zip(left.triggers, self.row.triggers):
+        self.assertEqual(len(left.triggers), 2)
+        for got, want in zip(left.triggers, right.triggers):
             self.assertAlmostEqual(got.tolerance, want.tolerance)
             x, y, z = want.control_rotation
             self.assertTrue(close(got.control_rotation, (x, -y, -z)))
@@ -276,8 +305,17 @@ class MirrorTest(HelperRowsTest):
             x, y, z = want.helper_location
             self.assertTrue(close(got.helper_location, (-x, y, z), places=6))
 
+    def test_editing_the_opposite_side_copies_back(self):
+        self.row.triggers[0].tolerance = 50.0
+        self.left().triggers[0].helper_rotation = (0.1, 0.2, 0.3)
+        self.assertTrue(close(self.settings.helpers[1].triggers[0].helper_rotation, (0.1, -0.2, -0.3)))
+
+    def test_adding_a_trigger_adds_it_on_the_opposite_side(self):
+        self.assertEqual(bpy.ops.sio_character.helper_trigger(action='ADD'), {'FINISHED'})
+        self.assertEqual(len(self.left().triggers), 3)
+
     def test_mirrored_helper_moves_as_a_mirror_image(self):
-        self.mirror()
+        self.row.triggers[0].tolerance = 60.0
         self.settings.helper_preview = True
         self.pose('DEF-hand.R', (0.2, radians(70), -0.1))
         self.pose('DEF-hand.L', (0.2, -radians(70), 0.1))
@@ -286,12 +324,12 @@ class MirrorTest(HelperRowsTest):
         right, left = self.local('DEF-forearm.R.001'), self.local('DEF-forearm.L.001')
         self.assertTrue(close(np.ravel(left), np.ravel(S @ right @ S)))
 
-    def test_mirror_replaces_the_opposite_helper_in_place(self):
-        self.mirror()
-        self.settings.helper_index = 1
-        self.mirror()
+    def test_mirroring_again_updates_the_same_opposite_helper(self):
+        self.row.triggers[0].tolerance = 50.0
+        self.settings.helpers[1].triggers[0].tolerance = 55.0
         self.assertEqual([row.bone for row in self.settings.helpers],
                          ['DEF-upper_arm.R.001', 'DEF-forearm.R.001', 'DEF-forearm.L.001'])
+        self.assertAlmostEqual(self.left().triggers[0].tolerance, 55.0)
 
 
 class BuildHelperTest(ProceduralTest):

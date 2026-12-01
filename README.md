@@ -233,35 +233,40 @@ helper, and SourceIO writes the `.vrd` next to the QC.
 
 | Control | Action |
 |---|---|
-| **Live preview** | Pose every helper of the rig from its control the way the game will, while you pose the rig. The trigger list shows each trigger's share of the blend. |
+| **Live preview** | Pose every helper of the rig from its control the way the game will, while you pose the rig. |
 | **Restore** | Turn Live preview off and unmute the constraints it muted. |
-| List, **+** / **−** | The helpers, in VRD order. Removing one restores its constraints. |
-| Mirror (beside the list) | Copy the selected helper onto the opposite side's bones (`.L` / `.R`, `Left` / `Right`), mirrored. Replaces that side's helper. |
+| List, **+** / **−** | The helpers, in VRD order. Removing one restores its constraints. Selecting a helper or control bone in the viewport selects its helper here. |
+| Record (beside the list, ●) | Store the current pose of the control and helper in the selected trigger. |
 | Import (beside the list) | Add the helpers of a `.vrd` (see below). |
 | Helper / Control | The two bones, picked from the rig. |
-| Trigger list, **+** / **−** | Add a copy of the selected trigger / remove it. |
-| **Record pose to trigger N** | Store the current pose of both bones in the selected trigger. |
-| Below | The selected trigger's values, as the VRD writes them (below). |
+| Trigger list, **+** / **−** | Add a copy of the selected trigger / remove it. Beside each trigger: its part of the blend for the current pose. |
+| Below | The selected trigger: control and helper pose, tolerance, and what it writes to the VRD (read only). |
+
+The control rotation, helper rotation and helper location are changes from
+the rest pose, as the bones' own pose channels show them in Blender. The box
+at the bottom shows what Build writes to the VRD for SFM: the control's
+rotation relative to its parent (`<trigger>` angles), the helper's rotation
+relative to its parent (target angles) and the helper's move from its rest
+position in Source units (target position, counted from `<basepos>`). Angles
+past ±90° up or down can show as an equivalent set of angles, the same
+rotation.
 
 **Fixing a trigger by hand.** Turn on Live preview. Pose the control (through
 the control rig is fine), select the trigger, then select the helper bone in
 Pose Mode: the preview leaves the active bone to you and the panel says
-*Posed by hand*. Pose the helper and press **Record pose**. Select another
-bone to see the preview again with the new values. With Live preview off,
-Record stores the pose the constraints give the helper (for example Rigify's
-twist).
+*Posed by hand*. Pose the helper and press Record. Select another bone to see
+the preview again with the new values. With Live preview off, Record stores
+the pose the constraints give the helper (for example Rigify's twist).
 
-**Mirroring** assumes the rig is symmetric across its X axis: a rotation
-(x, y, z) becomes (x, −y, −z) and an offset (x, y, z) becomes (−x, y, z).
+**Left and right.** Every edit of a `.L` / `.R` (`Left` / `Right`) helper is
+copied onto the opposite side's helper, which is added if the rig has its
+bones: recording, editing a value, adding or removing a trigger, picking its
+bones. Either side can be edited. Importing a `.vrd` keeps both sides as the
+file has them until one is edited. The rig is assumed symmetric across its X
+axis: a rotation (x, y, z) becomes (x, −y, −z) and a location (x, y, z)
+becomes (−x, y, z).
 
-Trigger values are the VRD's: *Control rotation* is the control's rotation
-relative to its parent (the `<trigger>` angles), *Helper rotation* the
-helper's rotation relative to its parent (the target angles), *Helper offset*
-how far the helper moves from its rest position, in its parent's space (the
-target position), in Blender units. Build converts them for the rig as it is,
-so a rig whose proportions changed keeps its helpers on their rest bones.
-
-**Importing a .vrd.** Angles are kept as the file has them. Positions are
+**Importing a .vrd.** Positions are
 Source units counted from `<basepos>`: they are divided by *Scale* (Model
 Setup), so keep it at the value the VRD was compiled with (39.37 for
 `$scale 39.37`). The import refuses a VRD whose `<basepos>` values are far from

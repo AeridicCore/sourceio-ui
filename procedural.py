@@ -12,8 +12,9 @@ constraints) unmutes exactly those, also after the .blend is saved and reopened.
 active bone in Pose Mode alone, so a helper can be posed by hand and recorded into a trigger.
 """
 
+from contextlib import contextmanager
+from math import degrees
 from pathlib import Path
-from math import radians
 
 import bpy
 import numpy as np
@@ -77,32 +78,47 @@ def _helper_bones(row, rig):
 
 
 def helper_recipe(row, rig):
-    """SourceIO's rest-relative ``HelperBoneRecipe`` of a row on ``rig``; raises ``ValueError``."""
+    """SourceIO's ``HelperBoneRecipe`` of a row on ``rig`` (the rows store its rest-relative
+    values); raises ``ValueError`` like Build would."""
     math = _bones_math()
     helper, control = _helper_bones(row, rig)
-    helper_rest, control_rest = _rest_local(helper), _rest_local(control)
-    triggers = []
-    for trigger in row.triggers:
-        control_delta = control_rest[:3, :3].T @ math.euler_matrix(tuple(trigger.control_rotation))
-        target = np.eye(4)
-        target[:3, :3] = math.euler_matrix(tuple(trigger.helper_rotation))
-        target[:3, 3] = helper_rest[:3, 3] + np.array(trigger.helper_location)
-        rotation, location = math.pose_delta(helper_rest, target)
-        triggers.append(math.HelperTriggerRecipe(
-            trigger.tolerance, tuple(float(v) for v in math.matrix_euler(control_delta)), rotation, location))
     try:
-        return math.HelperBoneRecipe(helper.name, control.name, tuple(triggers))
+        return math.HelperBoneRecipe(helper.name, control.name, tuple(
+            math.HelperTriggerRecipe(t.tolerance, tuple(t.control_rotation), tuple(t.helper_rotation),
+                                     tuple(t.helper_location))
+            for t in row.triggers))
     except ValueError as exc:
         raise ValueError(f'{row.bone}: {exc}') from exc
 
 
+def vrd_values(row, rig, scale):
+    """What each trigger writes to the VRD for SFM: ``(trigger angles, target angles, target
+    position minus <basepos>)`` in degrees and Source units; raises ``ValueError``."""
+    math = _bones_math()
+    helper, control = _helper_bones(row, rig)
+    helper_rest, control_rest = _rest_local(helper), _rest_local(control)
+    values = []
+    for trigger in row.triggers:
+        control_rotation = control_rest[:3, :3] @ math.euler_matrix(tuple(trigger.control_rotation))
+        offset = np.eye(4)
+        offset[:3, :3] = math.euler_matrix(tuple(trigger.helper_rotation))
+        offset[:3, 3] = trigger.helper_location
+        target = helper_rest @ offset
+        values.append((tuple(degrees(v) for v in math.matrix_euler(control_rotation)),
+                       tuple(degrees(v) for v in math.matrix_euler(target[:3, :3])),
+                       tuple(float(v) for v in (target[:3, 3] - helper_rest[:3, 3]) * scale)))
+    return values
+
+
 def capture_trigger(row, trigger, rig):
-    """Store the current pose of the control and helper bones in a trigger."""
-    helper, control = (rig.pose.bones[bone.name] for bone in _helper_bones(row, rig))
-    trigger.control_rotation = _local(control).to_euler('XYZ')
-    local = _local(helper)
-    trigger.helper_rotation = local.to_euler('XYZ')
-    trigger.helper_location = local.translation - Matrix(_rest_local(helper.bone).tolist()).translation
+    """Store the current pose of the control and helper bones in a trigger, as their change
+    from rest."""
+    math = _bones_math()
+    helper, control = _helper_bones(row, rig)
+    pose = rig.pose.bones
+    trigger.control_rotation = math.pose_delta(_rest_local(control), np.array(_local(pose[control.name])))[0]
+    trigger.helper_rotation, trigger.helper_location = math.pose_delta(
+        _rest_local(helper), np.array(_local(pose[helper.name])))
 
 
 def preview_helper(row, rig, pose=True):
@@ -123,9 +139,9 @@ def import_vrd(settings, text):
     """Add a helper row per VRD helper whose bones the rig has; a row for the same helper bone
     is replaced in place.
 
-    VRD names may be Blender names or exported names (through the bone rename table). Angles are
-    kept as the VRD writes them; positions become offsets from ``<basepos>`` (so helpers stay on
-    their rest bones when the rig's proportions changed since) divided by the model scale.
+    VRD names may be Blender names or exported names (through the bone rename table). Values
+    become changes from the rig's rest pose; positions count from ``<basepos>`` (so helpers stay
+    on their rest bones when the rig's proportions changed since) and are divided by the model scale.
     Returns ``(imported, skipped)``: the Blender names of the imported helpers and the VRD names
     of the helpers left out. Raises ``ValueError`` (nothing changed) for an unreadable VRD, parents
     that don't match the rig, a scale mismatch or no usable helper.
@@ -142,27 +158,28 @@ def import_vrd(settings, text):
     skipped = [helper.bone for helper in parsed if helper.bone not in known or helper.control not in known]
     if not usable:
         raise ValueError(f'No helper of the VRD is in {rig.name}: {", ".join(skipped)}')
-    # SourceIO's conversion checks names, parents and scale; only its Blender names are kept.
+    # SourceIO's conversion checks names, parents and scale and gives the rotations.
     recipes = math.helpers_from_vrd(usable, rest_bones(rig), renames, settings.model_scale)
     scale = settings.model_scale
     # Indices, not rows: adding to a collection can move its items in memory.
     existing = {row.bone: index for index, row in enumerate(settings.helpers)}
-    for recipe, helper in zip(recipes, usable):
-        if recipe.bone not in existing:
-            settings.helpers.add().bone = recipe.bone
-            existing[recipe.bone] = len(settings.helpers) - 1
-        row = settings.helpers[existing[recipe.bone]]
-        row.control_bone = recipe.control
-        row.triggers.clear()
-        for item in helper.triggers:
-            trigger = row.triggers.add()
-            trigger.tolerance = item.tolerance
-            trigger.control_rotation = [radians(v) for v in item.trigger]
-            # shortcut: target angles are re-read from the parsed matrix (rotateaxis/jointorient
-            # applied), so a pitch beyond ±90 shows as its equivalent angles.
-            trigger.helper_rotation = math.matrix_euler(item.rotation)
-            trigger.helper_location = (np.array(item.position) - np.array(item.basepos)) / scale
-        row.trigger_index = 0
+    with no_mirroring():  # the file has both sides as it wants them
+        for recipe, helper in zip(recipes, usable):
+            if recipe.bone not in existing:
+                settings.helpers.add().bone = recipe.bone
+                existing[recipe.bone] = len(settings.helpers) - 1
+            row = settings.helpers[existing[recipe.bone]]
+            row.control_bone = recipe.control
+            row.triggers.clear()
+            rest_rotation = _rest_local(bones[recipe.bone])[:3, :3]
+            for item, converted in zip(helper.triggers, recipe.triggers):
+                trigger = row.triggers.add()
+                trigger.tolerance = item.tolerance
+                trigger.control_rotation = converted.control_rotation
+                trigger.helper_rotation = converted.helper_rotation
+                # SourceIO counts positions from the rig's rest; here they count from <basepos>.
+                trigger.helper_location = rest_rotation.T @ ((np.array(item.position) - item.basepos) / scale)
+            row.trigger_index = 0
     return [recipe.bone for recipe in recipes], skipped
 
 
@@ -296,9 +313,44 @@ def preview_toggled(scene):
     return [record for row in settings.helpers for record in release_helper(row, scene)]
 
 
+def trigger_shares(row, rig):
+    """Each trigger's part of the blend for the control's current pose (all zero when none is
+    in range and the game uses trigger 1), or ``None`` when the row can't be evaluated."""
+    try:
+        return preview_helper(row, rig, pose=False)[1]
+    except ValueError:
+        return None
+
+
+# Scene pointer -> name of the active bone seen last, so a row picked in the list stays picked.
+_active_bones = {}
+
+
+def sync_active_helper(scene):
+    """Select the helper row of the active bone of the active armature (its helper or, failing
+    that, its control) when that bone changes. Returns whether the selection changed."""
+    settings = getattr(scene, 'sio_character', None)
+    view_layer = getattr(bpy.context, 'view_layer', None)
+    obj = view_layer.objects.active if view_layer else None
+    if settings is None or obj is None or obj.type != 'ARMATURE':
+        return False
+    active = obj.data.bones.active
+    name = active.name if active else ''
+    if _active_bones.get(scene.as_pointer()) == name:
+        return False
+    _active_bones[scene.as_pointer()] = name
+    rows = [(row.bone.strip(), row.control_bone.strip()) for row in settings.helpers]
+    index = next((i for i, (bone, _) in enumerate(rows) if bone == name),
+                 next((i for i, (_, control) in enumerate(rows) if control == name), None))
+    if index is None or index == settings.helper_index:
+        return False
+    settings.helper_index = index
+    return True
+
+
 @persistent
 def _on_update(scene, *_):
-    if not update_previews(scene):
+    if not (sync_active_helper(scene) | update_previews(scene)):
         return
     for window in getattr(bpy.context.window_manager, 'windows', ()):
         for area in window.screen.areas:
@@ -328,43 +380,65 @@ def active_helper(settings):
 
 
 _TRIGGER_FIELDS = ('tolerance', 'control_rotation', 'helper_rotation', 'helper_location')
+_mirroring = False
+
+
+@contextmanager
+def no_mirroring():
+    """Edits inside are not copied onto the opposite side."""
+    global _mirroring
+    before, _mirroring = _mirroring, True
+    try:
+        yield
+    finally:
+        _mirroring = before
 
 
 def mirror_helper(settings, row):
-    """Write the row's helper onto the opposite side's bones (``.L`` / ``.R``, ``Left`` / ``Right``
-    and so on), replacing a row for that helper. Returns the mirrored helper's name.
+    """Copy a row onto the opposite side's bones (``.L`` / ``.R``, ``Left`` / ``Right`` and so
+    on), replacing or adding the row for that helper. Returns the mirrored helper's name, or
+    ``None`` when the row has no opposite bones on the rig (a centre bone, a missing side).
 
     The rig is assumed symmetric across its X axis: a rotation (x, y, z) becomes (x, -y, -z)
-    and an offset (x, y, z) becomes (-x, y, z) in the opposite bones' frames.
+    and a location (x, y, z) becomes (-x, y, z) in the opposite bones' frames.
     """
     rig = settings.rig
-    if rig is None:
-        raise ValueError('Pick the rig in Model Setup first')
     source = row.bone.strip()
     bone, control = (bpy.utils.flip_name(name.strip()) for name in (row.bone, row.control_bone))
-    if bone == source:
-        raise ValueError(f'{source} has no left/right name to mirror')
-    missing = [name for name in (bone, control) if name not in rig.data.bones]
-    if missing:
-        raise ValueError(f'{rig.name} has no {", ".join(missing)} to mirror {source} onto')
+    if rig is None or bone == source or bone not in rig.data.bones or control not in rig.data.bones:
+        return None
     triggers = [(t.tolerance, tuple(t.control_rotation), tuple(t.helper_rotation), tuple(t.helper_location))
                 for t in row.triggers]
+    selected = row.trigger_index
     # Read before adding: adding to the collection can move ``row`` in memory.
-    index = next((i for i, other in enumerate(settings.helpers) if other.bone.strip() == bone), None)
-    if index is None:
-        settings.helpers.add()
-        index = len(settings.helpers) - 1
-    target = settings.helpers[index]
-    target.bone, target.control_bone = bone, control
-    target.triggers.clear()
-    for tolerance, (cx, cy, cz), (hx, hy, hz), (lx, ly, lz) in triggers:
-        trigger = target.triggers.add()
-        trigger.tolerance = tolerance
-        trigger.control_rotation = (cx, -cy, -cz)
-        trigger.helper_rotation = (hx, -hy, -hz)
-        trigger.helper_location = (-lx, ly, lz)
-    target.trigger_index = 0
+    with no_mirroring():
+        index = next((i for i, other in enumerate(settings.helpers) if other.bone.strip() == bone), None)
+        if index is None:
+            settings.helpers.add()
+            index = len(settings.helpers) - 1
+        target = settings.helpers[index]
+        target.bone, target.control_bone = bone, control
+        target.triggers.clear()
+        for tolerance, (cx, cy, cz), (hx, hy, hz), (lx, ly, lz) in triggers:
+            trigger = target.triggers.add()
+            trigger.tolerance = tolerance
+            trigger.control_rotation = (cx, -cy, -cz)
+            trigger.helper_rotation = (hx, -hy, -hz)
+            trigger.helper_location = (-lx, ly, lz)
+        target.trigger_index = selected
     return bone
+
+
+def auto_mirror(settings, row):
+    """Copy an edited row onto the opposite side, unless inside :func:`no_mirroring`."""
+    if not _mirroring:
+        mirror_helper(settings, row)
+
+
+def row_of(trigger):
+    """The helper row a trigger belongs to."""
+    index = int(trigger.path_from_id().split('helpers[', 1)[1].split(']', 1)[0])
+    return trigger.id_data.sio_character.helpers[index]
 
 
 def _unresolved(left):
@@ -372,8 +446,7 @@ def _unresolved(left):
 
 
 class SCB_OT_HelperEdit(bpy.types.Operator):
-    """Add, remove or mirror a procedural helper bone, or give the helpers back to their
-    constraints"""
+    """Add or remove a procedural helper bone, or give the helpers back to their constraints"""
     bl_idname = 'sio_character.helper_edit'
     bl_label = 'Edit helper bones'
     bl_options = {'REGISTER', 'UNDO'}
@@ -381,8 +454,6 @@ class SCB_OT_HelperEdit(bpy.types.Operator):
     action: bpy.props.EnumProperty(items=(
         ('ADD', 'Add', 'Add a helper bone; pick its helper and control bones below'),
         ('REMOVE', 'Remove', 'Remove the selected helper bone (its constraints are restored)'),
-        ('MIRROR', 'Mirror', 'Copy the selected helper onto the opposite side (.L / .R), mirrored; '
-                             'replaces that side\'s helper'),
         ('RESTORE', 'Restore constraints',
          'Turn off Live preview and unmute the constraints it muted'),
     ))
@@ -409,14 +480,6 @@ class SCB_OT_HelperEdit(bpy.types.Operator):
         if row is None:
             self.report({'ERROR'}, 'Select a helper bone')
             return {'CANCELLED'}
-        if self.action == 'MIRROR':
-            try:
-                name = mirror_helper(settings, row)
-            except ValueError as exc:
-                self.report({'ERROR'}, str(exc))
-                return {'CANCELLED'}
-            self.report({'INFO'}, f'Mirrored onto {name}')
-            return {'FINISHED'}
         left = release_helper(row, context.scene)
         if left:
             self.report({'WARNING'}, f'Not found, so still muted (unmute them by hand): {_unresolved(left)}')
@@ -426,7 +489,8 @@ class SCB_OT_HelperEdit(bpy.types.Operator):
 
 
 class SCB_OT_HelperTrigger(bpy.types.Operator):
-    """Add, remove or record a trigger of the selected helper bone"""
+    """Add, remove or record a trigger of the selected helper bone (copied onto the opposite
+    side's helper)"""
     bl_idname = 'sio_character.helper_trigger'
     bl_label = 'Edit helper triggers'
     bl_options = {'REGISTER', 'UNDO'}
@@ -461,10 +525,12 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
             values = [value if isinstance(value, float) else tuple(value)
                       for value in (getattr(row.triggers[index], name) for name in _TRIGGER_FIELDS)
                       ] if has_trigger else ()
-            trigger = row.triggers.add()
-            for name, value in zip(_TRIGGER_FIELDS, values):
-                setattr(trigger, name, value)
+            with no_mirroring():
+                trigger = row.triggers.add()
+                for name, value in zip(_TRIGGER_FIELDS, values):
+                    setattr(trigger, name, value)
             row.trigger_index = len(row.triggers) - 1
+            auto_mirror(settings, row)
             return {'FINISHED'}
         if not has_trigger:
             self.report({'ERROR'}, f'{row.bone or "The helper"} has no trigger selected')
@@ -472,6 +538,7 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
         if self.action == 'REMOVE':
             row.triggers.remove(index)
             row.trigger_index = min(index, len(row.triggers) - 1)
+            auto_mirror(settings, row)
             return {'FINISHED'}
         rig = settings.rig
         if rig is None:
@@ -487,7 +554,9 @@ class SCB_OT_HelperTrigger(bpy.types.Operator):
                                    'pose it by hand, or turn Live preview off')
             return {'CANCELLED'}
         context.view_layer.update()
-        capture_trigger(row, row.triggers[index], rig)
+        with no_mirroring():
+            capture_trigger(row, row.triggers[index], rig)
+        auto_mirror(settings, row)
         return {'FINISHED'}
 
 

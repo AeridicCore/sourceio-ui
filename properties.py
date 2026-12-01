@@ -176,25 +176,35 @@ class SCB_Bodygroup(bpy.types.PropertyGroup):
     choice_index: IntProperty()
 
 
+def _trigger_changed(trigger, _context):
+    from .procedural import auto_mirror, row_of
+    auto_mirror(trigger.id_data.sio_character, row_of(trigger))
+
+
+def _helper_changed(row, _context):
+    from .procedural import auto_mirror
+    auto_mirror(row.id_data.sio_character, row)
+
+
 class SCB_HelperTrigger(bpy.types.PropertyGroup):
-    """One VRD ``<trigger>`` as the VRD writes it: rotations relative to the bones' parents and
-    the helper's offset from its rest position (procedural.helper_recipe converts it for SourceIO)."""
+    """One VRD ``<trigger>`` as pose changes from rest (what pose bones show); see
+    procedural.vrd_values for what it writes to the VRD. Edits are copied onto the opposite
+    side's helper."""
     tolerance: FloatProperty(
         name='Tolerance', default=90.0, min=0.01, max=360.0, soft_max=180.0, precision=1,
+        update=_trigger_changed,
         description='Degrees the control may turn away from this trigger before it stops '
                     'having influence')
     control_rotation: FloatVectorProperty(
-        name='Control rotation', size=3, subtype='EULER',
-        description="Control bone rotation (XYZ Euler) relative to its parent: the VRD's "
-                    'trigger angles')
+        name='Control rotation', size=3, subtype='EULER', update=_trigger_changed,
+        description='Control bone rotation (XYZ Euler) relative to its rest pose')
     helper_rotation: FloatVectorProperty(
-        name='Helper rotation', size=3, subtype='EULER',
-        description="Helper bone rotation (XYZ Euler) relative to its parent at this trigger: "
-                    "the VRD's target angles")
+        name='Helper rotation', size=3, subtype='EULER', update=_trigger_changed,
+        description='Helper bone rotation (XYZ Euler) relative to its rest pose at this trigger')
     helper_location: FloatVectorProperty(
-        name='Helper offset', size=3, subtype='TRANSLATION',
-        description="Helper bone offset from its rest position, in its parent's space, at this "
-                    "trigger: the VRD's target position divided by Scale")
+        name='Helper location', size=3, subtype='TRANSLATION', update=_trigger_changed,
+        description='Helper bone location relative to its rest pose, in its rest bone space, '
+                    'at this trigger')
 
 
 def _helper_preview_changed(_settings, context):
@@ -204,9 +214,11 @@ def _helper_preview_changed(_settings, context):
 
 class SCB_Helper(bpy.types.PropertyGroup):
     """A ``$proceduralbones`` quaternion helper: a bone the engine poses from a control bone."""
-    bone: StringProperty(name='Helper', description='Bone the engine poses from the triggers')
+    bone: StringProperty(name='Helper', description='Bone the engine poses from the triggers',
+                         update=_helper_changed)
     control_bone: StringProperty(
-        name='Control', description='Bone whose rotation, relative to its parent, selects the triggers')
+        name='Control', description='Bone whose rotation, relative to its parent, selects the triggers',
+        update=_helper_changed)
     triggers: CollectionProperty(type=SCB_HelperTrigger)
     trigger_index: IntProperty()
     # 'bone<TAB>constraint' lines of the constraints this add-on muted on muted_rig, so exactly
