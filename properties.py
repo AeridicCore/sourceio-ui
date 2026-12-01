@@ -261,6 +261,10 @@ class SCB_Settings(bpy.types.PropertyGroup):
                                           'materials and the compiled model')
     model_scale: FloatProperty(name='Scale', default=39.37, min=0.0001,
                                description='Blender units to Source units')
+    sfm_rig: BoolProperty(
+        name='SFM IK rig',
+        description="Build an SFM IK rig script named after the .mdl (<mdl name>_rig), with "
+                    "its bones found by SourceIO's Detect bones")
     compiler: EnumProperty(name='Compiler', items=_COMPILERS, default='BUILTIN')
     compiler_command: StringProperty(
         name='Compiler command',

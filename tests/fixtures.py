@@ -205,3 +205,41 @@ def make_helper_scene():
     table.from_string(''.join(f'{source} = {target}\n' for source, target in ARM_RENAMES.items()))
     scene['bone_table'] = table
     return scene
+
+
+#: ``bone: (head, tail, parent)`` of a Rigify-style deform biped (``.L`` on +X), as
+#: ReVAmped's ``rig_deform`` names it.
+BIPED_BONES = {
+    'DEF-spine': ((0, 0, 1.0), (0, 0, 1.1), 'root'),
+    'DEF-spine.001': ((0, 0, 1.1), (0, 0, 1.2), 'DEF-spine'),
+    'DEF-spine.002': ((0, 0, 1.2), (0, 0, 1.3), 'DEF-spine.001'),
+    'DEF-spine.003': ((0, 0, 1.3), (0, 0, 1.45), 'DEF-spine.002'),
+    'DEF-neck': ((0, 0, 1.45), (0, 0, 1.55), 'DEF-spine.003'),
+    'DEF-head': ((0, 0, 1.55), (0, 0, 1.75), 'DEF-neck'),
+}
+for _side, _x in (('L', 1), ('R', -1)):
+    BIPED_BONES.update({
+        f'DEF-shoulder.{_side}': ((0.02 * _x, 0, 1.42), (0.15 * _x, 0, 1.42), 'DEF-spine.003'),
+        f'DEF-upper_arm.{_side}': ((0.15 * _x, 0, 1.42), (0.4 * _x, 0, 1.42), f'DEF-shoulder.{_side}'),
+        f'DEF-forearm.{_side}': ((0.4 * _x, 0, 1.42), (0.65 * _x, -0.02, 1.42), f'DEF-upper_arm.{_side}'),
+        f'DEF-hand.{_side}': ((0.65 * _x, -0.02, 1.42), (0.75 * _x, -0.02, 1.42), f'DEF-forearm.{_side}'),
+        f'DEF-thigh.{_side}': ((0.1 * _x, 0, 1.0), (0.1 * _x, -0.02, 0.55), 'DEF-spine'),
+        f'DEF-shin.{_side}': ((0.1 * _x, -0.02, 0.55), (0.1 * _x, 0, 0.1), f'DEF-thigh.{_side}'),
+        f'DEF-foot.{_side}': ((0.1 * _x, 0, 0.1), (0.1 * _x, -0.12, 0.02), f'DEF-shin.{_side}'),
+        f'DEF-toe.{_side}': ((0.1 * _x, -0.12, 0.02), (0.1 * _x, -0.18, 0.02), f'DEF-foot.{_side}'),
+    })
+
+
+def make_biped_scene():
+    """:func:`make_scene` with a Rigify-style deform biped (:data:`BIPED_BONES`) under its root."""
+    scene = make_scene()
+    rig = scene['rig']
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT')
+    for name in BIPED_BONES:  # all first: parents may come later in the dict
+        rig.data.edit_bones.new(name)
+    for name, (head, tail, parent) in BIPED_BONES.items():
+        bone = rig.data.edit_bones[name]
+        bone.head, bone.tail, bone.parent = head, tail, rig.data.edit_bones[parent]
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return scene

@@ -72,6 +72,7 @@ the nodes.
 | Game root | Game folder (with `gameinfo.txt`) that receives the materials and the compiled model. |
 | Scale | Blender units to Source units; 39.37 (metres to inches) by default. Never add `$scale` yourself. |
 | Compiler | *Built-in studiomdl* (SourceIO's), *Blender Source Tools* (folder containing `studiomdl.exe`), *Custom command*, or *Direct export* (in memory, no QC files). |
+| SFM IK rig | Also write an SFM rig script, `<mdl name>_rig` (shown beside the box; characters other than letters, digits and `_` become `_`). Build adds SourceIO's *SFM IK rig* node with *Detect bones* applied: pelvis, chest, head and an IK chain per arm and leg found in the rig. Build refuses when no pelvis is found. In SFM: right-click the model's animation set, *Rig* › `<mdl name>_rig`. |
 
 A custom command takes `{game}` and `{qc}`, for example:
 

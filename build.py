@@ -4,7 +4,9 @@ The generated tree belongs to the add-on: every Build replaces it, so the
 panel, not the nodes, is where the user edits the setup.
 """
 
+import re
 from contextlib import contextmanager, nullcontext
+from pathlib import PurePosixPath
 
 import bpy
 
@@ -313,6 +315,35 @@ def _build_helpers(tree, rig, recipes, target):
     _link_in_order(tree, sockets, target)
 
 
+def sfm_rig_name(model_path):
+    """SFM rig script name of a model: its .mdl file name plus ``_rig``, with everything but
+    letters, digits and underscores (which SourceIO allows) turned into ``_``."""
+    stem = PurePosixPath(model_path.replace('\\', '/')).stem
+    return (re.sub(r'[^A-Za-z0-9_]+', '_', stem).strip('_') or 'model') + '_rig'
+
+
+def _plan_sfm_rig(settings):
+    """Script name of the SFM IK rig, or ``None`` when it is off; raises :class:`PlanError` when
+    SourceIO's bone detection finds no pelvis, which every SFM IK rig needs."""
+    if not settings.sfm_rig:
+        return None
+    rig = settings.rig
+    if rig is None:
+        raise PlanError('The SFM IK rig needs the rig; pick it in Model Setup')
+    detect = sourceio_module('source1.model_export.sfm_rig').detect_biped
+    if not detect({bone.name: bone.parent.name if bone.parent else None for bone in rig.data.bones})['pelvis']:
+        raise PlanError(f'SFM IK rig: no pelvis found in {rig.name} (the common parent of the thighs, '
+                        'or a bone named pelvis or hips); turn the SFM IK rig off in Model Setup')
+    return sfm_rig_name(settings.model_path)
+
+
+def _build_sfm_rig(tree, rig, name, target, y):
+    """SourceIO's SFM IK rig node, its bones found by SourceIO's Detect bones, linked to ``target``."""
+    node = _node(tree, 'SourceIOSfmIkRigNode', (1200, y), script_name=name)
+    sourceio_module('ui.export_nodes.nodes.sfm_rig_nodes').detect_rig_bones(tree, node, rig)
+    tree.links.new(node.outputs['SFM rig'], target)
+
+
 def build_tree(scene):
     """Replace the scene's generated SourceIO tree; returns the new tree.
 
@@ -343,6 +374,7 @@ def build_tree(scene):
                         'in Materials, or use another shader')
     _check_bone_table(settings.bone_table)
     helpers = _plan_helpers(settings)
+    sfm_rig = _plan_sfm_rig(settings)
 
     # Planning succeeded: from here on data is written.
     objects = {obj.name: obj for obj in exported}
@@ -417,6 +449,8 @@ def build_tree(scene):
                 _build_flex(group.node_tree, flex, objects)
             tree.links.new(group.outputs['Flex Rules'], output.inputs['Flex Rules'])
         _build_helpers(tree, settings.rig, helpers, output.inputs['Procedural bones'])
+        if sfm_rig:  # below the helper nodes; its chain nodes go to its left
+            _build_sfm_rig(tree, settings.rig, sfm_rig, output.inputs['SFM rig'], -800 - 300 * len(helpers))
         apply_output_settings(output, settings)  # last: sets values on the eye nodes too
     return tree
 

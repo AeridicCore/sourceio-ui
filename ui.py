@@ -8,7 +8,7 @@ import bpy
 from bpy_extras.io_utils import ImportHelper
 
 from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_controller_count,
-                    sourceio_available, sourceio_current)
+                    sfm_rig_name, sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
 from .flex_plan import HLMV_FLEX_CONTROLLER_LIMIT, PlanError, plan_flex
 from .procedural import active_helper, posed_by_hand, preview_shares, trigger_shares
@@ -246,6 +246,7 @@ class SCB_PT_setup(_Panel, bpy.types.Panel):
             layout.prop(settings, 'compiler_command')
         elif settings.compiler == 'STUDIOMDL':
             layout.prop(settings, 'bst_engine_root')
+        layout.row(heading='SFM IK rig').prop(settings, 'sfm_rig', text=sfm_rig_name(settings.model_path))
         layout.operator('sio_character.scan', icon='VIEWZOOM')
 
 
