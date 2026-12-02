@@ -147,7 +147,10 @@ turns it on unless the map is already DirectX: its image name contains
 
 Files are named after the material, in `materials/<material folder>/`:
 `<material>.vmt`, `<material>.vtf`, `<material>_n.vtf` (normal map),
-`<material>_iris.vtf` (eyes).
+`<material>_iris.vtf` (eyes). Dots become underscores (`eyeball.L` →
+`eyeball_L`). Source cuts a name at its last dot, so the model would ask for a
+missing material and show a checker. The meshes use the same dot-free name.
+Build stops if two materials end up with the same file name, ignoring case.
 
 A warning icon means the material's colour or normal is not a single plain
 image (several images, colour adjustments, Bump nodes), as with Ucupaint and

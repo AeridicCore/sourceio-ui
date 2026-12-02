@@ -68,6 +68,22 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(node.vmt_path, vmt_path('models/test', name))
         plan_model(tree.nodes[OUTPUT_NODE_NAME])  # raises if a slot is unbound
 
+    def test_dotted_material_exports_without_dots(self):
+        # Source cuts 'shirt.loona' at the dot: the mesh slot would ask for 'shirt'.
+        bpy.data.materials['shirt_loona'].name = 'shirt.loona'
+        tree = build_tree(self.scene)
+        vmt = next(n for n in tree.nodes if getattr(n, 'mat', None) and n.mat.name == 'shirt.loona')
+        self.assertEqual(vmt.vmt_path, 'models/test/shirt_loona.vmt')
+        vtf = vmt.inputs['Base texture'].links[0].from_node
+        self.assertEqual(vtf.vtf_name, 'models/test/shirt_loona.vtf')
+        plan = plan_model(tree.nodes[OUTPUT_NODE_NAME])
+        self.assertEqual(dict(plan.material_names)['shirt.loona'], 'shirt_loona')
+
+    def test_materials_clashing_without_dots(self):
+        bpy.data.materials['head'].name = 'Body.female'
+        with self.assertRaisesRegex(PlanError, 'body_female and Body.female|Body.female and body_female'):
+            build_tree(self.scene)
+
     def test_solid_texture(self):
         tree = build_tree(self.scene)
         vmt = next(n for n in tree.nodes if getattr(n, 'mat', None)

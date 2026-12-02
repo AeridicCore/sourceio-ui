@@ -91,11 +91,18 @@ def _join(material_dir: str, stem: str, extension: str) -> str:
     return f'{folder}/{stem}{extension}' if folder else f'{stem}{extension}'
 
 
+def material_file_name(material_name: str) -> str:
+    """``material_name`` as a Source file stem: dots become underscores. Source cuts a path
+    at its last dot (``eyeball.L_shell`` → ``eyeball``), so the model would look for a
+    material that doesn't exist and show the missing-texture checker."""
+    return material_name.replace('.', '_')
+
+
 def vmt_path(material_dir: str, material_name: str) -> str:
     """VMT path under ``materials/`` named after the Blender material."""
-    return _join(material_dir, material_name, '.vmt')
+    return _join(material_dir, material_file_name(material_name), '.vmt')
 
 
 def vtf_path(material_dir: str, material_name: str, suffix: str = '') -> str:
     """VTF path under ``materials/``: ``<dir>/<material><suffix>.vtf``."""
-    return _join(material_dir, material_name + suffix, '.vtf')
+    return _join(material_dir, material_file_name(material_name) + suffix, '.vtf')

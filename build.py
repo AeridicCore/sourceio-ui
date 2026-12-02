@@ -13,7 +13,7 @@ import bpy
 from .eyes import eye_centre, eye_side, holds_both_eyes, pupil_pivot, temporal_axis
 from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
-from .model_plan import MeshRow, resolve_parts, vmt_path, vtf_path
+from .model_plan import MeshRow, material_file_name, resolve_parts, vmt_path, vtf_path
 from .procedural import bone_names, helper_recipe, rest_bones
 from .properties import SHADER_NODE
 from .scan import mesh_shapes
@@ -366,6 +366,13 @@ def build_tree(scene):
     unscanned = [m.name for m in used if m not in material_rows]
     if unscanned:
         raise PlanError(f'Scan again: new materials {", ".join(unscanned)}')
+    by_file = {}
+    for material in used:  # Source file names ignore case
+        by_file.setdefault(material_file_name(material.name).casefold(), []).append(material.name)
+    clashes = '; '.join(' and '.join(names) for names in by_file.values() if len(names) > 1)
+    if clashes:
+        raise PlanError(f'{clashes}: these materials export to the same file '
+                        '(dots become underscores); rename one')
     eyes = _plan_eyes(rows, material_rows, settings.rig)
     no_iris = [m.name for m in used
                if material_rows[m].shader in EYE_SHADERS and material_rows[m].iris_image is None]

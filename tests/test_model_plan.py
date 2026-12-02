@@ -92,6 +92,10 @@ class ModelPlanTest(unittest.TestCase):
         self.assertEqual(vtf_path('models/x', 'collar', '_n'),
                          'models/x/collar_n.vtf')
         self.assertEqual(vtf_path('models\\x\\', 'collar'), 'models/x/collar.vtf')
+        # Source cuts a path at its last dot: no dots in material file names.
+        self.assertEqual(vmt_path('models/x', 'eyeball.L_shell'), 'models/x/eyeball_L_shell.vmt')
+        self.assertEqual(vtf_path('models/x', 'Material.001', '_iris'),
+                         'models/x/Material_001_iris.vtf')
 
 
 if __name__ == '__main__':
