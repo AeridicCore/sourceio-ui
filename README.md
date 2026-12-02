@@ -22,22 +22,21 @@ Want to know exactly what each step does? See
 ## What you need
 
 - **Blender 5.2** or newer.
-- **SourceIO**, newer than its 6.1.0 release (see below). If it's missing or
-  too old, the **Build** panel tells you.
+- **SourceIO** (linked below). If it's missing or out of date, the **Build**
+  panel tells you.
 - A character with an **armature** (rig) that its meshes are attached to.
 
 ## Install
 
-**1. [SourceIO (latest)](https://github.com/REDxEYE/SourceIO/archive/refs/heads/master.zip)**
-(its 6.1.0 release is too old). Extract it, rename the `SourceIO-master`
-folder to `SourceIO`, and put it in
-`%APPDATA%\Blender Foundation\Blender\5.2\scripts\addons` (replace any older
-`SourceIO` there). Enable it in **Preferences › Add-ons**.
+Download both zips and don't extract them:
 
-**2. [SourceIO UI (latest)](https://github.com/AeridicCore/sourceio-ui/archive/refs/heads/main.zip)**.
-Don't extract it: **Preferences › Get Extensions › ⌄ › Install from Disk…**
-and pick the zip. It shows up in the 3D Viewport sidebar (**N**) under
-**SFM Export**. To update, install the new zip the same way.
+- **[SourceIO](https://github.com/REDxEYE/SourceIO/archive/refs/heads/master.zip)**
+- **[SourceIO UI](https://github.com/AeridicCore/sourceio-ui/archive/refs/heads/main.zip)**
+
+Install each one in Blender with **Preferences › Get Extensions › ⌄ ›
+Install from Disk…**, SourceIO first. The add-on shows up in the 3D Viewport
+sidebar (**N**) under **SFM Export**. To update, install the new zips the
+same way.
 
 ## The short version
 
