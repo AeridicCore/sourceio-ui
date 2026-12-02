@@ -22,25 +22,49 @@ Want to know exactly what each step does? See
 ## What you need
 
 - **Blender 5.2** or newer.
-- **SourceIO**, a recent version from its `master` branch (commit
-  [`271303c`](https://github.com/REDxEYE/SourceIO/commit/271303ccd04dbdc58a6323d41e28ef42c4219b66)
-  or newer), installed and turned on. If it's missing or too old, the
-  **Build** panel tells you.
+- **SourceIO**, newer than its 6.1.0 release (see below). If it's missing or
+  too old, the **Build** panel tells you.
 - A character with an **armature** (rig) that its meshes are attached to.
 
 ## Install
 
-1. Make the add-on zip. In a terminal, in this folder, run:
+Two downloads: SourceIO first, then this add-on. Close Blender before step 1.
 
-   ```bash
-   blender --command extension build --source-dir . --output-dir dist
+### 1. SourceIO
+
+SourceIO's 6.1.0 release is too old, so take the latest version straight from
+its source:
+
+1. Download **[SourceIO (latest)](https://github.com/REDxEYE/SourceIO/archive/refs/heads/master.zip)**.
+2. Right-click the downloaded `SourceIO-master.zip` › **Extract All…** ›
+   **Extract**.
+3. In the extracted folder there's a folder called `SourceIO-master`.
+   **Rename it to `SourceIO`** (exactly that, or it won't load).
+4. Open this folder by pasting it into the File Explorer address bar and
+   pressing Enter. Use your Blender version instead of `5.2` if it's newer,
+   and create the `scripts` and `addons` folders if they're not there:
+
+   ```
+   %APPDATA%\Blender Foundation\Blender\5.2\scripts\addons
    ```
 
+5. Move the `SourceIO` folder into it. If there's already a `SourceIO` folder
+   there (an older version), delete that one first.
+6. Start Blender: **Edit › Preferences › Add-ons**, search for `SourceIO`
+   and tick its checkbox.
+
+### 2. SourceIO UI (this add-on)
+
+1. Download **[SourceIO UI (latest)](https://github.com/AeridicCore/sourceio-ui/archive/refs/heads/main.zip)**.
+   **Don't extract this one.** Blender installs the zip as it is.
 2. In Blender: **Edit › Preferences › Get Extensions**, click the small
    **⌄** arrow at the top right, choose **Install from Disk…**, and pick the
-   zip in the `dist` folder.
-3. Open the 3D Viewport sidebar with **N**. The add-on lives in the
+   downloaded `sourceio-ui-main.zip`.
+3. Close Preferences. In the 3D Viewport, press **N** and open the
    **SFM Export** tab.
+
+**Updating** later: download the zip from the same link and install it the
+same way. It replaces the old version.
 
 ## The short version
 
