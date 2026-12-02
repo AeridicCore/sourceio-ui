@@ -46,7 +46,7 @@ def _original_vertices(obj):
 
 
 def eye_centre(obj) -> Vector:
-    """World centre: median of the selected original vertices (all if none)."""
+    """World centre: average of the selected original vertices (all if none)."""
     vertices = _original_vertices(obj)
     picked = [co for co, selected in vertices if selected] or [co for co, _ in vertices]
     return _rest_world(obj) @ (sum(picked, Vector()) / len(picked))

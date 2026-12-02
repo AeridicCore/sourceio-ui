@@ -559,7 +559,7 @@ class SCB_PT_eyes_advanced(_Panel, bpy.types.Panel):
                 col.prop(material_row, 'base_image', text='Eyeball texture')
                 if material_row.base_image is None:
                     col.prop(material_row, 'base_color', text='Eyeball colour')
-        layout.label(text='Eye centres: median of the selected vertices (before modifiers)', icon='INFO')
+        layout.label(text='Eye centres: average of the selected vertices (before modifiers)', icon='INFO')
 
 
 class SCB_PT_flexes(_Panel, bpy.types.Panel):
@@ -675,7 +675,7 @@ class SCB_PT_build(_Panel, bpy.types.Panel):
             layout.label(text='Enable the SourceIO add-on first', icon='ERROR')
             return
         if not sourceio_current():
-            layout.label(text='Update SourceIO (needs the eye position patch)', icon='ERROR')
+            layout.label(text='Update SourceIO (needs master 271303c or newer)', icon='ERROR')
             return
         layout.operator('sio_character.build', icon='NODETREE')
         layout.label(text='Rebuilding replaces the generated node tree', icon='INFO')

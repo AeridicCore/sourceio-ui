@@ -2,8 +2,8 @@
 
 ## viewTarget: check in SFM (owner)
 
-**Status:** 0.11.0 with SourceIO `86b0440` plus the eye position patch
-(`../sourceio_eye_position.diff`, branch `eye-position` in the SourceIO clone,
+**Status:** the eye position patch is merged upstream (SourceIO `master` `271303c`; the
+add-on needs that or newer). Originally `../sourceio_eye_position.diff`, branch `eye-position`,
 for REDxEYE). The owner places the eye position with an empty (bridge of the
 nose); the `"eyes"` attachment sits there facing it from between the eyes,
 `$eyeposition` copies it, and the eye range is a setting (add-on default ±90).
@@ -33,4 +33,4 @@ backward (DEF-head turned 180° around X); on DEF-head the same orientation is
 `-90 -90 0`. Writing `90 -90 0` on DEF-head would face the attachments
 backward. The literal value needs a Valve-oriented head bone (a rig change).
 
-**Left:** owner checks viewTarget in SFM; REDxEYE reviews the patch.
+**Left:** owner checks viewTarget in SFM.
