@@ -10,7 +10,8 @@ import bmesh
 import bpy
 import numpy as np
 
-from .eyes import _emit_base_colour, _rest_pose
+from .eyes import _emit_base_colour, _rest_pose, fill_outside
+from .build import EYE_SHADERS
 from .scan import _images, _principled, _upstream, normal_layered, trace_base
 
 #: Custom property marking images this add-on baked (the only ones it rewrites).
@@ -89,7 +90,12 @@ def _material_faces(obj, mesh, material):
 
 
 def _bake(scene, objects, material, image, kind):
-    """Cycles-bake ``kind`` of ``material`` (a temporary copy) on ``objects`` into ``image``."""
+    """Cycles-bake ``kind`` of ``material`` (a temporary copy) on ``objects`` into ``image``.
+
+    The image starts fully transparent and is baked with no margin. Afterwards every pixel no face
+    covers takes the nearest baked colour (:func:`eyes.fill_outside`, as the iris bake does), so
+    seams and the space between UV islands carry the surface colour, not a margin and black.
+    """
     node = material.node_tree.nodes.new('ShaderNodeTexImage')
     node.image = image
     material.node_tree.nodes.active = node
@@ -98,12 +104,16 @@ def _bake(scene, objects, material, image, kind):
             obj.data.materials[0] = material
         else:
             obj.data.materials.append(material)
+    width, height = image.size
+    image.pixels.foreach_set(np.zeros(width * height * 4, dtype=np.float32))
     view_layer = scene.view_layers[0]
     with bpy.context.temp_override(scene=scene, view_layer=view_layer, object=objects[0],
                                    active_object=objects[0], selected_objects=objects,
                                    selected_editable_objects=objects):
-        bpy.ops.object.bake(type=kind, margin=max(2, image.size[0] // 128), use_clear=True,
-                            target='IMAGE_TEXTURES')
+        bpy.ops.object.bake(type=kind, margin=0, use_clear=False, target='IMAGE_TEXTURES')
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    image.pixels.foreach_set(fill_outside(pixels, width))  # bake images are square (_bake_image)
 
 
 def bake_material(scene, row):
@@ -178,6 +188,13 @@ def is_baked(row):
     return any(image is not None and image.get(BAKE_TAG) for image in (row.base_image, row.normal_image))
 
 
+def layered_rows(settings):
+    """Material rows flagged as layered (several images or colour changes), eye materials aside
+    (their iris is baked in the Eyes panel)."""
+    return [row for row in settings.materials
+            if row.mat is not None and row.needs_check and row.shader not in EYE_SHADERS]
+
+
 class SCB_OT_BakeMaterial(bpy.types.Operator):
     """Bake the material's layered colour and normal into the textures the export uses
     (saves the file first; press again after editing the layers)"""
@@ -205,4 +222,37 @@ class SCB_OT_BakeMaterial(bpy.types.Operator):
         return {'FINISHED'}
 
 
-classes = (SCB_OT_BakeMaterial,)
+class SCB_OT_BakeAllMaterials(bpy.types.Operator):
+    """Bake every layered material an exported mesh uses into the textures the export uses
+    (saves the file first)"""
+    bl_idname = 'sio_character.bake_all_materials'
+    bl_label = 'Bake all layered'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        settings = context.scene.sio_character
+        rows, skipped = [], []
+        for row in layered_rows(settings):
+            used = any(r.obj is not None and r.role != 'SKIP' and _uses(r.obj, row.mat)
+                       for r in settings.meshes)
+            (rows if used else skipped).append(row)
+        if not rows:
+            self.report({'ERROR'}, 'No exported mesh uses a layered material')
+            return {'CANCELLED'}
+        if bpy.data.filepath:
+            bpy.ops.wm.save_mainfile()  # baking runs Cycles: keep the work safe
+        for index, row in enumerate(rows):
+            try:
+                bake_material(context.scene, row)
+            except Exception as exc:  # report any failure in the UI; each bake cleans up after itself
+                done = ', '.join(r.mat.name for r in rows[:index]) or 'none'
+                self.report({'ERROR'}, f'{row.mat.name}: bake failed: {exc} (baked before it: {done})')
+                return {'CANCELLED'}
+        message = f'Baked {", ".join(row.mat.name for row in rows)}'
+        if skipped:
+            message += f'; skipped (no exported mesh uses them): {", ".join(row.mat.name for row in skipped)}'
+        self.report({'INFO'}, message)
+        return {'FINISHED'}
+
+
+classes = (SCB_OT_BakeMaterial, SCB_OT_BakeAllMaterials)

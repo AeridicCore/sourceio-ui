@@ -64,14 +64,14 @@ the nodes.
 
 | Setting | Meaning |
 |---|---|
-| Rig | The armature; detected on Scan. |
+| Rig | The armature. Scan fills it when empty: `rig_deform` if the scene has it, else the armature the most meshes use (as their parent or in an Armature modifier). |
 | Bone renames | Optional Text of `Blender name = exported name` lines (SourceIO's bone rename table). |
-| Model path | Compiled `.mdl` path, starting with `models/`. |
-| Material folder | Folder under `materials/` for the VMTs and VTFs. |
+| Model path | Compiled `.mdl` path, starting with `models/`. Editing it sets Material folder to the same path without `.mdl`. |
+| Material folder | Folder under `materials/` for the VMTs and VTFs. Editing it changes nothing else. |
+| Game root | Game folder (with `gameinfo.txt`) that receives the materials and the compiled model. Picking `…/SourceFilmmaker/game/usermod` sets Content root to `…/SourceFilmmaker/content/usermod` and creates that folder if it's missing. |
 | Content root | Folder that receives the QC and meshes. |
-| Game root | Game folder (with `gameinfo.txt`) that receives the materials and the compiled model. |
 | Scale | Blender units to Source units; 39.37 (metres to inches) by default. Never add `$scale` yourself. |
-| Compiler | *Built-in studiomdl* (SourceIO's), *Blender Source Tools* (folder containing `studiomdl.exe`), *Custom command*, or *Direct export* (in memory, no QC files). |
+| Compiler | *Direct export* (default; in memory, no QC files), *Built-in studiomdl* (SourceIO's), *Blender Source Tools* (folder containing `studiomdl.exe`), or *Custom command*. |
 | Create IK rig script | Also write an SFM rig script named `<mdl name>_rig` (characters other than letters, digits and `_` become `_`). Build adds SourceIO's *SFM IK rig* node with *Detect bones* applied: pelvis, chest, head and an IK chain per arm and leg found in the rig. Build refuses when no pelvis is found. In SFM: right-click the model's animation set, *Rig* › `<mdl name>_rig`. |
 
 A custom command takes `{game}` and `{qc}`, for example:
@@ -157,7 +157,10 @@ Build stops if two materials end up with the same file name, ignoring case.
 A warning icon means the material's colour or normal is not a single plain
 image (several images, colour adjustments, Bump nodes), as with Ucupaint and
 other layered setups: only the first image is exported. Under the warning,
-**Bake textures** bakes what Blender shows into the textures the export uses:
+**Bake textures** bakes what Blender shows into the textures the export uses.
+**Bake all layered** (above the list) bakes every warned material that an
+exported mesh uses. Eye materials and materials no exported mesh uses are
+skipped; the skipped ones are listed when it finishes. Both buttons work like this:
 
 - Only the layered channels: the base colour (exactly the Principled Base
   Color) and the normal (tangent space; *Flip green* is turned on).
@@ -167,6 +170,8 @@ other layered setups: only the first image is exported. Under the warning,
 - At the size of the largest image in that channel (1024 without one), into
   packed images `<material>_baked` and `<material>_baked_n` that become the
   material's Base texture and Normal map.
+- No transparent or black areas: everything outside the UV islands takes the
+  nearest baked colour, as in the eye bake.
 - On the GPU when Cycles has one enabled (Preferences › System › Cycles Render
   Devices), whatever the scene's Device setting; otherwise on the CPU.
 - The .blend is saved first. Your objects and materials are not changed.
@@ -191,8 +196,11 @@ The `eyes` attachment sits at the eye position, facing it from between the
 eyes, and `$eyeposition` copies it. `lefteye` and `righteye` get the same
 rotation at each eye's side and height, the same distance ahead. Rotations
 are written the way QC authors write them (`rotate -90 -90 0` on an upright
-head bone). Without a stored eye position, SourceIO places the attachments
-between and at the eyes, facing forward, and warns.
+head bone). With two Eye meshes and no stored eye position, Build stores the
+default one between the eyes, as if you had placed and stored it without
+moving the empty. It also centres *Pupil Angle* if it's still 0. With an
+empty being placed, Build leaves it alone. With one Eye mesh and no stored
+position, SourceIO places the attachments at the eye, facing forward, and warns.
 
 **Shared by both eyes**
 

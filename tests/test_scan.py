@@ -36,6 +36,35 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(self.row(s['head']).entry_name, 'head_x')
         self.assertEqual(self.settings.rig, s['rig'])
 
+    def rig(self, name):
+        rig = bpy.data.objects.new(name, bpy.data.armatures.new(name))
+        self.scene.collection.objects.link(rig)
+        return rig
+
+    def test_rig_deform_wins_over_the_most_used_rig(self):
+        deform = self.rig('rig_deform')
+        fixtures.add_mesh('only_mesh', deform)
+        self.settings.rig = None
+        scan_scene(self.scene)
+        self.assertEqual(self.settings.rig, deform)
+
+    def test_rig_counts_parents_and_armature_modifiers(self):
+        # Parented to one rig, deformed by another: the mesh counts for both.
+        other, shared = self.rig('other'), self.rig('shared')
+        for index in range(5):
+            mesh = fixtures.add_mesh(f'twin{index}', shared)
+            mesh.parent = other
+        for index in range(3):
+            fixtures.add_mesh(f'solo{index}', other)
+        self.settings.rig = None
+        scan_scene(self.scene)
+        self.assertEqual(self.settings.rig, other)  # 8 meshes; 'shared' and the fixture's rig fewer
+
+    def test_scan_keeps_a_picked_rig(self):
+        self.rig('rig_deform')
+        scan_scene(self.scene)
+        self.assertEqual(self.settings.rig, self.s['rig'])
+
     def test_eyelashes_not_eye(self):
         self.assertEqual(self.row(self.s['head']).role, 'MODEL')
         self.assertEqual(self.material_row('eyelashes').shader, 'VERTEXLIT')

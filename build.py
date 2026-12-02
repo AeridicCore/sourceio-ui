@@ -9,8 +9,10 @@ from contextlib import contextmanager, nullcontext
 from pathlib import PurePosixPath
 
 import bpy
+from mathutils import Vector
 
-from .eyes import eye_centre, eye_side, holds_both_eyes, pupil_pivot, temporal_axis
+from .eyes import (eye_centre, eye_side, eyes_centred_pupil_angle, holds_both_eyes, pupil_pivot,
+                   temporal_axis)
 from .flex_plan import (CorrectiveRule, PlanError, ShapeRule, SidedRule,
                         StereoRule, plan_flex)
 from .model_plan import MeshRow, material_file_name, resolve_parts, vmt_path, vtf_path
@@ -394,6 +396,13 @@ def build_tree(scene):
 
     # Planning succeeded: from here on data is written.
     objects = {obj.name: obj for obj in exported}
+    if len(eyes) == 2 and not settings.use_eye_position and settings.eye_position_empty is None:
+        # Never placed: store the default spot between the eyes (where Place eye position starts).
+        # Pupils get centred on the visible eye as on a first Store, unless Pupil Angle was set.
+        if settings.pupil_angle == 0.0:
+            settings.pupil_angle = eyes_centred_pupil_angle(settings)
+        settings.eye_position = sum((centre for _, _, centre, _ in eyes), Vector()) / 2
+        settings.use_eye_position = True
     for object_name, shape in flex.to_mute:
         objects[object_name].data.shape_keys.key_blocks[shape].mute = True
     _remove_previous(settings)

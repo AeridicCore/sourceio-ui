@@ -328,17 +328,29 @@ class EyeBuildTest(_EyeScene):
         eyes = {m[0]: m for m in EYEBALL.findall(plan_model(tree.nodes[OUTPUT_NODE_NAME]).qc_text)}
         self.assertAlmostEqual(float(eyes['lefteye'][8]), 0.5 * measured * SCALE, places=3)
 
-    def test_viewtarget_controllers_and_fallback_attachment(self):
+    def test_viewtarget_controllers_and_default_eye_position(self):
+        self.symmetric_lattice(0.004)
+        centred = math.degrees(math.atan(0.004 / fixtures.EYE_RADIUS))
         qc = self.qc()
         first_model = re.search(r'\$model "[^"]+" "[^"]+" \{([^}]*)\}', qc).group(1)
         for name in ('eyes_updown', 'eyes_rightleft'):
             self.assertEqual(qc.count(f'flexcontroller eyes range -90 90 {name}'), 1, qc)
             self.assertIn(name, first_model)
-        # Not placed yet: SourceIO's attachment between the eyes, no $eyeposition
+        # Never placed: Build stores the default (between the eyes) as a first Store would.
+        centres = list(fixtures.EYE_CENTRES.values())
+        self.assertTrue(self.settings.use_eye_position)
+        self.assert_close(self.settings.eye_position, sum(centres, centres[0] * 0) / 2)
+        self.assertAlmostEqual(self.settings.pupil_angle, centred, places=2)
         self.assertEqual(len(re.findall(r'\$attachment "eyes" "DEF-head"', qc)), 1, qc)
-        self.assertNotIn('$eyeposition', qc)
+        self.assertIn('$eyeposition', qc)
         self.settings.eye_range = 30
         self.assertIn('flexcontroller eyes range -30 30 eyes_updown', self.qc())
+
+    def test_build_leaves_an_eye_position_being_placed(self):
+        bpy.ops.sio_character.place_eye_position()
+        build_tree(self.scene)
+        self.assertFalse(self.settings.use_eye_position)
+        self.assertIsNotNone(self.settings.eye_position_empty)
 
     def test_placed_eye_position_sets_the_attachment_and_eyeposition(self):
         centres = list(fixtures.EYE_CENTRES.values())

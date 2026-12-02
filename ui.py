@@ -7,7 +7,7 @@ from pathlib import Path
 import bpy
 from bpy_extras.io_utils import ImportHelper
 
-from .bake import is_baked
+from .bake import is_baked, layered_rows
 from .build import (OUTPUT_NODE_NAME, TREE_TYPE, apply_output_settings, flex_controller_count,
                     sourceio_available, sourceio_current)
 from .eyes import eye_centre, eye_side, eyes_centred_pupil_angle
@@ -240,7 +240,7 @@ class SCB_PT_setup(_Panel, bpy.types.Panel):
         row.prop(settings, 'bone_table')
         row.operator('sio_character.new_bone_table', text='', icon='FILE_REFRESH')
         row.operator('sio_character.import_qci', text='', icon='FILEBROWSER')
-        for name in ('model_path', 'material_dir', 'content_root', 'game_root',
+        for name in ('model_path', 'material_dir', 'game_root', 'content_root',
                      'model_scale', 'compiler'):
             layout.prop(settings, name)
         if settings.compiler == 'COMMAND':
@@ -428,6 +428,10 @@ class SCB_PT_materials(_Panel, bpy.types.Panel):
         if not settings.materials:
             layout.label(text='Press Scan scene first')
             return
+        layered = layered_rows(settings)
+        if layered:
+            layout.operator('sio_character.bake_all_materials', icon='RENDER_STILL',
+                            text=f'Bake all layered ({len(layered)})')
         layout.template_list('SCB_UL_materials', '', settings, 'materials',
                              settings, 'material_index', rows=6)
         if not 0 <= settings.material_index < len(settings.materials):

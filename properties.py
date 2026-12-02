@@ -1,5 +1,9 @@
 """Scene-level settings and the editable rows filled by Scan."""
 
+import os
+import re
+from pathlib import Path
+
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, EnumProperty,
                        FloatProperty, FloatVectorProperty, IntProperty,
@@ -236,6 +240,32 @@ def _is_armature(_self, obj):
     return obj.type == 'ARMATURE'
 
 
+def _model_path_changed(settings, _context):
+    """The material folder follows the model path: ``models/x/name.mdl`` → ``models/x/name``."""
+    settings.material_dir = re.sub(r'(?i)\.mdl$', '', settings.model_path.strip())
+
+
+def content_root_for(game_root: str) -> str | None:
+    """SFM's content folder for ``game_root``: the last ``game`` folder in the path becomes
+    ``content`` (``…/SourceFilmmaker/game/usermod`` → ``…/SourceFilmmaker/content/usermod``);
+    ``None`` when the path has no ``game`` folder."""
+    parts = Path(bpy.path.abspath(game_root)).parts
+    index = next((i for i in reversed(range(len(parts))) if parts[i].casefold() == 'game'), None)
+    return None if index is None else str(Path(*parts[:index], 'content', *parts[index + 1:]))
+
+
+def _game_root_changed(settings, _context):
+    """Picking the game root picks its content root too, created when missing."""
+    content = content_root_for(settings.game_root) if settings.game_root else None
+    if content is None:
+        return
+    settings.content_root = os.path.join(content, '')  # trailing separator, as the folder picker writes
+    try:
+        Path(content).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass  # an unwritable path shows up when exporting, with the OS error
+
+
 class SCB_Settings(bpy.types.PropertyGroup):
     """Everything the Build step needs, stored on the scene."""
     rig: PointerProperty(name='Rig', type=bpy.types.Object, poll=_is_armature)
@@ -244,21 +274,24 @@ class SCB_Settings(bpy.types.PropertyGroup):
         description="Text with 'Blender name = exported name' lines (SourceIO's bone "
                     'rename table); empty: bones keep their names')
     model_path: StringProperty(name='Model path', default='models/character.mdl',
-                               description='Path of the compiled .mdl, starting with models/')
+                               update=_model_path_changed,
+                               description='Path of the compiled .mdl, starting with models/ '
+                                           '(the material folder follows it)')
     material_dir: StringProperty(name='Material folder', default='models/character',
                                  description='Folder under materials/ for VMT and VTF files')
     content_root: StringProperty(name='Content root', subtype='DIR_PATH',
                                  description='Folder receiving the QC and meshes')
-    game_root: StringProperty(name='Game root', subtype='DIR_PATH',
+    game_root: StringProperty(name='Game root', subtype='DIR_PATH', update=_game_root_changed,
                               description='Game folder (with gameinfo.txt) receiving '
-                                          'materials and the compiled model')
+                                          'materials and the compiled model; sets the content '
+                                          'root to the matching SFM content folder')
     model_scale: FloatProperty(name='Scale', default=39.37, min=0.0001,
                                description='Blender units to Source units')
     sfm_rig: BoolProperty(
         name='Create IK rig script',
         description="Build an SFM IK rig script named after the .mdl (<mdl name>_rig), with "
                     "its bones found by SourceIO's Detect bones")
-    compiler: EnumProperty(name='Compiler', items=_COMPILERS, default='BUILTIN')
+    compiler: EnumProperty(name='Compiler', items=_COMPILERS, default='DIRECT')
     compiler_command: StringProperty(
         name='Compiler command',
         description='Custom command: studiomdl with {game} and {qc}, e.g. '

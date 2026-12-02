@@ -4,7 +4,7 @@ import unittest
 
 import bpy
 
-from sourceio_ui.bake import bake_material
+from sourceio_ui.bake import bake_material, layered_rows
 from sourceio_ui.build import linear_to_srgb
 from sourceio_ui.scan import normal_layered, scan_scene, trace_base
 from sourceio_ui.tests import fixtures
@@ -172,6 +172,35 @@ class BakeMaterialTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'ReVAmped_skin_nouv has no UV map'):
             bake_material(self.scene, self.row)
         self.assertNotIn('skin_baked', bpy.data.images)
+
+    def test_space_outside_the_uvs_takes_the_baked_colour(self):
+        # UVs on the left half only: the right half is filled like the eye bake, nothing black or clear.
+        material = layered_material('half', normal=False)
+        obj = quad('ReVAmped_half_x', self.s['rig'], material)
+        for loop in obj.data.uv_layers['UVMap'].data:
+            loop.uv = (loop.uv[0] / 2, loop.uv[1])
+        scan_scene(self.scene)
+        row = next(r for r in self.settings.materials if r.mat == material)
+        bake_material(self.scene, row)
+        image = row.base_image
+        self.assertTrue(all(a == 1.0 for a in image.pixels[3::4]))
+        want = (linear_to_srgb(0.5), 0.0, linear_to_srgb(0.5))
+        for got, expected in zip(texel(image, 28, 16), want):
+            self.assertAlmostEqual(got, expected, delta=3 / 255)
+
+    def test_bake_all_bakes_every_used_layered_material(self):
+        unused = layered_material('unused', normal=False)
+        quad('WGT-unused', self.s['rig'], unused, uv=False)
+        cloth = layered_material('cloth', normal=False)
+        quad('ReVAmped_cloth_x', self.s['rig'], cloth)
+        scan_scene(self.scene)
+        next(r for r in self.settings.meshes if r.obj.name == 'WGT-unused').role = 'SKIP'
+        self.assertEqual({r.mat.name for r in layered_rows(self.settings)}, {'skin', 'cloth', 'unused'})
+        self.assertEqual(bpy.ops.sio_character.bake_all_materials(), {'FINISHED'})
+        rows = {r.mat.name: r for r in self.settings.materials}
+        self.assertEqual((rows['skin'].base_image.name, rows['cloth'].base_image.name),
+                         ('skin_baked', 'cloth_baked'))
+        self.assertNotIn('unused_baked', bpy.data.images)
 
 
 if __name__ == '__main__':
