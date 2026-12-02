@@ -1,13 +1,13 @@
 # SourceIO UI
 
-Get a rigged Blender character into **Source Filmmaker** without wiring
-SourceIO's node graph by hand.
+Get a rigged Blender character into **Source Filmmaker** without writing a
+QC file or wiring SourceIO's node graph by hand.
 
 You press **Scan scene**, check a few lists, press **Build nodes**, then
 **Compile**. The add-on sets everything up for
 [SourceIO](https://github.com/REDxEYE/SourceIO), which writes the files SFM
 needs: the model, its materials and textures, bodygroups, eyes and facial
-flexes.
+flexes. No QC to write, no studiomdl command line to run.
 
 Want to know exactly what each step does? See
 [How it works](docs/how-it-works.md).
@@ -49,7 +49,7 @@ Want to know exactly what each step does? See
 2. **Models**: check that each mesh has the right role.
 3. **Materials**: if you see warning triangles, press **Bake all layered**.
 4. **Eyes**: only if your character has separate eye meshes.
-5. **Flexes**: make sure it doesn't say "Over 128".
+5. **Flexes**: check the number of sliders (see [Flexes](#flexes) if it says "Over 128").
 6. **Build**: press **Build nodes**, then **Compile**.
 7. Open SFM and load your model from the path you typed.
 
@@ -74,7 +74,7 @@ Where the model goes and how it's compiled.
 | **Game root** | Your SFM mod folder, usually `…\SourceFilmmaker\game\usermod\`. Picking it also fills in **Content root**. |
 | **Content root** | Where the source files go before compiling, usually `…\SourceFilmmaker\content\usermod\`. Filled in for you (and created if it's missing). |
 | **Scale** | Size conversion from Blender to SFM. Leave it at 39.37. |
-| **Compiler** | Leave it on **Direct export**. |
+| **Compiler** | Leave it on **Direct export**. It compiles the model straight from Blender, with no QC files, and it can go past studiomdl's 128-flex limit. The other choices use studiomdl. |
 | **Create IK rig script** | Also makes an SFM rig script, so you can add IK to the model in SFM (right-click the animation set › *Rig* › `<model name>_rig`). |
 | **Scan scene** | Finds every mesh and material of your character. Press it first, and again after you add or remove meshes. |
 
@@ -152,9 +152,13 @@ Facial expressions, made from your shape keys.
 
 ![Flexes panel](docs/images/flexes.png)
 
-It shows how many sliders your model will have in SFM. **If it says
-"Over 128", SFM's compiler will fail.** Mute some shape keys (the checkbox
-next to each shape key in Blender) until it's 128 or fewer.
+It shows how many sliders your model will have in SFM. **"Over 128"** is
+studiomdl's limit:
+
+- With **Direct export** (the default compiler), it doesn't matter: the model
+  compiles and works in SFM. Only HLMV's preview can't show it.
+- With any other compiler, studiomdl fails. Mute some shape keys (the
+  checkbox next to each shape key in Blender) until it's 128 or fewer.
 
 Shape keys named `Something.L` and `Something.R` become one left/right slider
 in SFM. A key named `First_Second` (where both are shape keys) is a
@@ -203,7 +207,8 @@ Build changes nothing and tells you why. The usual reasons:
 | An eye with no iris texture | Eyes › Advanced › **Bake from material**, or pick a texture. |
 | Bone renames | Fix the line it names in the **Bone renames** text. |
 
-Over 128 flexes doesn't stop Build, but SFM's compiler will fail; see
+Over 128 flexes doesn't stop Build. With Direct export the model
+works in SFM (not in HLMV); with the other compilers studiomdl fails. See
 [Flexes](#flexes).
 
 ## Not supported yet
