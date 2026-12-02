@@ -166,18 +166,67 @@ corrective and gets no slider of its own.
 
 ### Procedural Bones
 
-Optional, for helper bones that move on their own, like twist bones in the
-forearms. Most characters don't need this. It starts closed.
+Optional. SFM doesn't run Blender's bone constraints, so *helper bones* that
+follow other bones in Blender (forearm twist, thigh twist, butt and
+shoulder helpers) stand still in SFM. Procedural bones fix that: you tell SFM
+how a helper should move when another bone (its *control*) turns, and SFM
+moves it for you. Characters without helper bones don't need this panel. It
+starts closed; click its title to open it.
 
 ![Procedural Bones panel](docs/images/procedural_bones.png)
 
+**Top row**
+
 | Button | What it does |
 |---|---|
-| **Live preview** | Shows in Blender how the helper bones will move in SFM while you pose the rig. |
-| **Restore** | Turns the preview off and puts your bone constraints back. |
-| **+** / **−** | Add or remove a helper bone. |
-| ● (record) | Saves the current pose as a trigger for the selected helper. |
-| ⤓ (import) | Loads helper bones from a `.vrd` file. |
+| **Live preview** | Moves the helper bones in Blender the way SFM will, while you pose the rig. Turn it on to check your work. |
+| **Restore** | Turns Live preview off and puts your bone constraints back the way they were. |
+
+**Helper list** (the upper list). One line per helper bone; the number is
+how many triggers it has.
+
+| Button | What it does |
+|---|---|
+| **+** / **−** | Add a helper / remove the selected one. |
+| ● | Record: saves the current pose of the selected helper and its control into the selected trigger. |
+| ⤓ | Import: loads helpers from a `.vrd` file (the file other Source tools use for procedural bones). |
+| **Helper** | The bone SFM moves (for example `DEF-forearm.R.001`). |
+| **Control** | The bone it follows (for example `DEF-hand.R`). |
+
+**Trigger list** (the lower list). A trigger is one example pose: "when the
+control is turned like *this*, the helper looks like *that*". In between
+examples, SFM mixes the nearest triggers. The percentage beside each trigger
+shows how much of it the helper uses for the rig's current pose (a filled ◆
+means it's in use).
+
+| Field / button | What it does |
+|---|---|
+| **+** / **−** | Add a copy of the selected trigger / remove it. |
+| Double-click a trigger | Poses the control and helper like that trigger, so you can see it. **Restore** puts things back. |
+| **Control rotation** | How the control bone is turned in this pose, compared to its rest pose. |
+| **Helper rotation** / **Helper location** | How the helper bone is turned and moved in this pose, compared to its rest pose. |
+| **Tolerance** | How close (in degrees) the control has to be to this pose for the trigger to count. Bigger means a smoother, wider blend. |
+| Line at the bottom | The trigger as it's written for SFM, for reference. You can't edit it. |
+
+**Using it**
+
+- *You have a `.vrd` file* (ReVAmped models come with one): press ⤓ and pick
+  it. Helpers whose bones your rig doesn't have are skipped and listed.
+- *Making your own*: press **+** and pick the **Helper** and **Control**
+  bones. For each pose you want, press **+** under the trigger list, then:
+  - If Blender already moves the helper right (through its constraints):
+    with **Live preview** off, pose the control bone in Pose Mode and press ●.
+  - To pose the helper yourself: turn on **Live preview**, pose the control
+    bone, click the helper bone (Live preview leaves the bone you're working
+    on alone), pose it how it should look, and press ●.
+
+  Check the result with **Live preview** on while you pose the rig.
+- Left and right are kept in sync: whatever you do to a `.L` helper is copied
+  to its `.R` twin (and the other way round).
+- Helper names with a dot, like `DEF-forearm.R.001`, don't work in SFM.
+  Rename them in **Bone renames** (Model Setup), for example by importing
+  ReVAmped's `bip_ify.qci` with the folder button. **Build nodes** tells you
+  which ones still need it.
 
 ### Build
 
@@ -206,6 +255,7 @@ Build changes nothing and tells you why. The usual reasons:
 | Both eyes use the same material | Give each eye its own material. |
 | An eye with no iris texture | Eyes › Advanced › **Bake from material**, or pick a texture. |
 | Bone renames | Fix the line it names in the **Bone renames** text. |
+| A helper bone (Procedural Bones) | The bone is missing from the rig, has no triggers, or has a dot in its name: see [Procedural Bones](#procedural-bones). |
 
 Over 128 flexes doesn't stop Build. With Direct export the model
 works in SFM (not in HLMV); with the other compilers studiomdl fails. See
