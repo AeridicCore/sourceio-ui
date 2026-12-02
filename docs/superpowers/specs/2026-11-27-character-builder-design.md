@@ -94,7 +94,8 @@ bodygroup "switches to" choice.
   controllers. Includes stereo correctives `A.L_B.L` / `A.R_B.R`.
 - **Naming**: VMT named after the Blender material; its VTFs too
   (`<mat>.vtf` base, `<mat>_n.vtf` normal — the existing `port/` layout), with
-  dots replaced by underscores (Source cuts names at the last dot).
+  dots replaced by underscores (Source cuts names at the last dot). Eye
+  materials always export as `eyeball_l` / `eyeball_r` by side, one material per eye.
 - **Textureless materials**: base texture is a 32×32 single-colour VTF of the
   material's colour.
 - **Shared shape keys**: one flex controller per unique shape-key name across

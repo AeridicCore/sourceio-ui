@@ -407,6 +407,29 @@ class EyeBuildTest(_EyeScene):
         self.assertEqual(iris.vtf_name, 'models/test/eyeball_l_iris.vtf')
         self.assertEqual(iris.inputs['Texture'].links[0].from_node.image.name, 'pupil_l.png')
 
+    def test_eye_materials_export_as_eyeball_l_and_r(self):
+        # Whatever the Blender materials are called (Eye Shell Bake makes 'eyeball.L_shell').
+        bpy.data.materials['eyeball_l'].name = 'eyeball.L_shell'
+        bpy.data.materials['eyeball_r'].name = 'Right Eye'
+        tree = build_tree(self.scene)
+        vmts = {n.mat.name: n for n in nodes_of(tree, 'SourceIOEyesVMTNode')}
+        for material, file in (('eyeball.L_shell', 'eyeball_l'), ('Right Eye', 'eyeball_r')):
+            vmt = vmts[material]
+            self.assertEqual(vmt.vmt_path, f'models/test/{file}.vmt')
+            self.assertEqual(vmt.inputs['Base texture'].links[0].from_node.vtf_name,
+                             f'models/test/{file}.vtf')
+            self.assertEqual(vmt.inputs['Iris texture'].links[0].from_node.vtf_name,
+                             f'models/test/{file}_iris.vtf')
+        plan = plan_model(tree.nodes[OUTPUT_NODE_NAME])
+        names = dict(plan.material_names)
+        self.assertEqual((names['eyeball.L_shell'], names['Right Eye']), ('eyeball_l', 'eyeball_r'))
+        eyes = {m[0]: m[5] for m in EYEBALL.findall(plan.qc_text)}
+        self.assertEqual(eyes, {'lefteye': 'eyeball_l', 'righteye': 'eyeball_r'})
+
+    def test_refuses_one_material_for_both_eyes(self):
+        self.s['eye_r'].material_slots[0].material = bpy.data.materials['eyeball_l']
+        self._refuses('both eyes use it')
+
     def test_refuses_eye_without_iris(self):
         self.material_row('eyeball_l').iris_image = None
         self._refuses('Eye.L')

@@ -150,6 +150,8 @@ Files are named after the material, in `materials/<material folder>/`:
 `<material>_iris.vtf` (eyes). Dots become underscores (`eyeball.L` →
 `eyeball_L`). Source cuts a name at its last dot, so the model would ask for a
 missing material and show a checker. The meshes use the same dot-free name.
+Eye materials always export as `eyeball_l` (left eye) and `eyeball_r` (right
+eye), whatever their Blender names are. So each eye needs its own material.
 Build stops if two materials end up with the same file name, ignoring case.
 
 A warning icon means the material's colour or normal is not a single plain

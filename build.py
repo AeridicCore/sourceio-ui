@@ -148,10 +148,12 @@ def _texture_chain(tree, image, vtf_name, target, y, flip_green=False, is_normal
 
 
 EYE_SHADERS = ('EYES', 'EYEREFRACT')
+#: File names of the eye materials, whatever the Blender materials are called: SFM models use these.
+EYE_FILE_NAMES = {'lefteye': 'eyeball_l', 'righteye': 'eyeball_r'}
 
 
-def _build_material(tree, row, material_dir, y):
-    name = row.mat.name
+def _build_material(tree, row, name, material_dir, y):
+    """The VMT node for ``row`` and its VTF chains, exported as ``<material_dir>/<name>``."""
     vmt = _node(tree, SHADER_NODE[row.shader], (900, y), vmt_path=vmt_path(material_dir, name))
     vmt.mat = row.mat
     if row.shader in EYE_SHADERS:
@@ -366,14 +368,21 @@ def build_tree(scene):
     unscanned = [m.name for m in used if m not in material_rows]
     if unscanned:
         raise PlanError(f'Scan again: new materials {", ".join(unscanned)}')
+    eyes = _plan_eyes(rows, material_rows, settings.rig)
+    file_names = {m: material_file_name(m.name) for m in used}
+    eye_names = {}
+    for _row, material, _centre, side in eyes:
+        if eye_names.setdefault(material, EYE_FILE_NAMES[side]) != EYE_FILE_NAMES[side]:
+            raise PlanError(f'{material.name}: both eyes use it; give each eye its own material '
+                            '(they export as eyeball_l and eyeball_r)')
+    file_names.update(eye_names)
     by_file = {}
-    for material in used:  # Source file names ignore case
-        by_file.setdefault(material_file_name(material.name).casefold(), []).append(material.name)
+    for material, name in file_names.items():  # Source file names ignore case
+        by_file.setdefault(name.casefold(), []).append(material.name)
     clashes = '; '.join(' and '.join(names) for names in by_file.values() if len(names) > 1)
     if clashes:
-        raise PlanError(f'{clashes}: these materials export to the same file '
-                        '(dots become underscores); rename one')
-    eyes = _plan_eyes(rows, material_rows, settings.rig)
+        raise PlanError(f'{clashes}: these materials export to the same file (dots become '
+                        'underscores, eye materials become eyeball_l and eyeball_r); rename one')
     no_iris = [m.name for m in used
                if material_rows[m].shader in EYE_SHADERS and material_rows[m].iris_image is None]
     if no_iris:
@@ -443,8 +452,8 @@ def build_tree(scene):
         _link_in_order(tree, groups, output.inputs['Bodygroups'])
 
         # Materials in a band below the geometry.
-        vmts = [_build_material(tree, material_rows[material], settings.material_dir,
-                                y - 400 - index * 500).outputs['Material']
+        vmts = [_build_material(tree, material_rows[material], file_names[material],
+                                settings.material_dir, y - 400 - index * 500).outputs['Material']
                 for index, material in enumerate(used)]
         _link_in_order(tree, vmts, output.inputs['Materials'])
 
